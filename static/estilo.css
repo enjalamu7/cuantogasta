@@ -340,3 +340,4 @@ footer p{margin:.4em 0}
 .teaser-frio{display:flex;gap:14px;align-items:center;margin:14px 0;text-decoration:none;color:var(--ink);background:linear-gradient(135deg,#eff6ff,#fff);border:2px solid #bfdbfe}
 .teaser-frio .i{font-size:2rem}
 .teaser-frio small{display:block;color:var(--muted)}
+@media (max-width:640px){table.horas{font-size:.82rem}table.horas th{font-size:.68rem;letter-spacing:0}table.horas td,table.horas th{padding:7px 5px}}
