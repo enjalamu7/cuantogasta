@@ -13,7 +13,8 @@
   if (hero && fila) {
     var nivel = ['bajo', 'medio', 'alto'].filter(function (n) { return fila.classList.contains(n); })[0] || 'medio';
     hero.classList.add('nivel-' + nivel);
-    hero.querySelector('.ahora-precio').textContent = fila.cells[1].textContent.slice(0, 5);
+    hero.querySelector('.ahora-precio').textContent = fila.cells[2].textContent;
+    hero.querySelector('.ahora-imp').textContent = parseFloat(fila.cells[1].textContent.replace(',', '.')).toFixed(3).replace('.', ',') + ' € con impuestos';
     hero.querySelector('.ahora-lab').textContent = 'ahora (' + hora + '–' + ((hora + 1) % 24) + ' h) · ' +
       { bajo: 'barata 🟢', medio: 'normal 🟠', alto: 'cara 🔴' }[nivel];
   }

@@ -219,7 +219,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <meta property="og:locale" content="es_ES">
 <meta name="theme-color" content="#0b1f1c">
 <link rel="icon" href="{url('/static/icono.svg')}" type="image/svg+xml">
-<link rel="stylesheet" href="{url('/static/estilo.css')}?v=10">
+<link rel="stylesheet" href="{url('/static/estilo.css')}?v=12">
 {ld}</head>
 <body>
 <header class="top"><div class="wrap top-in">
@@ -234,7 +234,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables.</p>
 <p><a href="{url('/precio-luz/')}">Histórico</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
 </div></footer>
-<script src="{url('/static/app.js')}?v=10" defer></script>
+<script src="{url('/static/app.js')}?v=12" defer></script>
 </body>
 </html>
 """
@@ -343,7 +343,7 @@ def pagina_dia(ruta: str, fecha: str, precios: list, titulo: str, h1: str, extra
 <section class="hero" data-fecha="{fecha}">
 <p class="fecha">{cap(fecha_larga(fecha))}</p>
 <h1>{h1}</h1>
-<div class="hero-precio"><strong class="ahora-precio">{dec(pm, 3)}</strong><span>€/kWh <em class="ahora-lab">media del día</em></span></div>
+<div class="hero-precio"><strong class="ahora-precio">{dec(kwh(r['media']), 4)}</strong><span>€/kWh <em class="ahora-lab">media del día</em><em class="ahora-imp">{dec(pm, 3)} € con impuestos</em></span></div>
 <div class="chips">
 <span class="chip bajo">🟢 Más barata <b>{r['hmin']}–{(r['hmin'] + 1) % 24} h</b></span>
 <span class="chip alto">🔴 Más cara <b>{r['hmax']}–{(r['hmax'] + 1) % 24} h</b></span>
