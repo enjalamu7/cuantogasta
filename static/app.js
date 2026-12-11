@@ -235,10 +235,18 @@
     return cacheMapa[src];
   };
 
+  var FRIO = [[253, 224, 139], [171, 217, 233], [116, 173, 209], [69, 117, 180], [49, 54, 149]];
+  var PROVS = {"01":"Álava","02":"Albacete","03":"Alicante","04":"Almería","05":"Ávila","06":"Badajoz","07":"Baleares","08":"Barcelona","09":"Burgos","10":"Cáceres","11":"Cádiz","12":"Castellón","13":"Ciudad Real","14":"Córdoba","15":"A Coruña","16":"Cuenca","17":"Girona","18":"Granada","19":"Guadalajara","20":"Gipuzkoa","21":"Huelva","22":"Huesca","23":"Jaén","24":"León","25":"Lleida","26":"La Rioja","27":"Lugo","28":"Madrid","29":"Málaga","30":"Murcia","31":"Navarra","32":"Ourense","33":"Asturias","34":"Palencia","35":"Las Palmas","36":"Pontevedra","37":"Salamanca","38":"Santa Cruz de Tenerife","39":"Cantabria","40":"Segovia","41":"Sevilla","42":"Soria","43":"Tarragona","44":"Teruel","45":"Toledo","46":"Valencia","47":"Valladolid","48":"Bizkaia","49":"Zamora","50":"Zaragoza","51":"Ceuta","52":"Melilla"};
   var iniciarMapa = function (box) {
     var mini = box.classList.contains('mv-mini');
     var lienzo = box.querySelector('.mv-lienzo'), cv = box.querySelector('canvas'), ctx = cv.getContext('2d');
     var tip = box.querySelector('.mv-tip'), carga = box.querySelector('.mv-carga');
+    var col = function (v) {
+      var m = D && D.meta;
+      if (!m || m.modo !== 'frio') return colorSol(v);
+      var t = Math.max(0, Math.min(1, (v - m.min) / (m.max - m.min))) * (FRIO.length - 1), i = Math.min(FRIO.length - 2, Math.floor(t)), f = t - i, x = FRIO[i], y = FRIO[i + 1];
+      return 'rgb(' + Math.round(x[0] + (y[0] - x[0]) * f) + ',' + Math.round(x[1] + (y[1] - x[1]) * f) + ',' + Math.round(x[2] + (y[2] - x[2]) * f) + ')';
+    };
     var W = 800, H = 760, D = null, provs = [], fijo = null, pulso = 0, intro = 0;
     var vista = { s: 1, x: 0, y: 0 }, base = 1, dpr = 1;
 
@@ -276,7 +284,7 @@
       var r0 = (mini ? 1.5 : 1.9) / Math.sqrt(vista.s) * (vista.s > 3 ? 1.6 : 1);
       for (var i = 0; i < lim; i++) {
         var q = D.p[i], r = r0 * (1 + Math.min(2.2, Math.log10(Math.max(q[5], 100)) - 2) * 0.45);
-        ctx.fillStyle = colorSol(q[4]);
+        ctx.fillStyle = col(q[4]);
         ctx.globalAlpha = 0.9;
         ctx.beginPath(); ctx.arc(q[2], q[3], r, 0, 6.283); ctx.fill();
       }
@@ -304,9 +312,20 @@
       return simular(S, p, 3500, kwp, 0.18, 0.06, 1300).anos;
     };
     var ficha = function (q, px, py) {
-      var a = anos(q), prov = S && S.p[q[1]] ? S.p[q[1]].n : '';
+      if (D.meta && D.meta.modo === 'frio') {
+        tip.innerHTML = '<b>' + q[0] + '</b><small>' + (PROVS[q[1]] || '') + (q[5] ? ' · ' + q[5].toLocaleString('es-ES') + ' hab.' : '') + '</small>' +
+          '<span class="mv-dato"><i style="background:' + col(q[4]) + '"></i>Calefacción: ' + q[4].toLocaleString('es-ES') + ' kWh/año</span>' +
+          '<span class="mv-anos">Con aerotermia ahorras <b>' + eur0(q[7]) + '/año</b> frente a gas y <b>' + eur0(q[8]) + '</b> frente a gasóleo</span>' +
+          (q[6] && !mini ? '<a href="' + D.base + q[6] + '">Ver ficha completa →</a>' : '');
+        tip.hidden = false;
+        var w0 = lienzo.clientWidth, tw0 = tip.offsetWidth, th0 = tip.offsetHeight;
+        tip.style.left = Math.max(6, Math.min(w0 - tw0 - 6, px - tw0 / 2)) + 'px';
+        tip.style.top = (py - th0 - 14 < 4 ? py + 16 : py - th0 - 14) + 'px';
+        return;
+      }
+      var a = anos(q), prov = S && S.p[q[1]] ? S.p[q[1]].n : (PROVS[q[1]] || '');
       tip.innerHTML = '<b>' + q[0] + '</b><small>' + prov + (q[5] ? ' · ' + q[5].toLocaleString('es-ES') + ' hab.' : '') + '</small>' +
-        '<span class="mv-dato"><i style="background:' + colorSol(q[4]) + '"></i>' + q[4] + ' kWh/kWp al año</span>' +
+        '<span class="mv-dato"><i style="background:' + col(q[4]) + '"></i>' + q[4] + ' kWh/kWp al año</span>' +
         (a ? '<span class="mv-anos">Placas pagadas en <b>' + unDec(a) + ' años</b></span>' : '') +
         (q[6] && !mini ? '<a href="' + D.base + q[6] + '">Ver ficha completa →</a>' : '');
       tip.hidden = false;
@@ -408,7 +427,7 @@
           var res = D.p.filter(function (q) { return norm(q[0]).indexOf(v) !== -1; })
             .sort(function (a, b) { return (norm(b[0]).indexOf(v) === 0) - (norm(a[0]).indexOf(v) === 0) || b[5] - a[5]; }).slice(0, 8);
           sug.innerHTML = res.map(function (q, i) {
-            return '<li><button type="button" data-i="' + D.p.indexOf(q) + '"><b>' + q[0] + '</b><small>' + (S && S.p[q[1]] ? S.p[q[1]].n : '') + '</small><i style="background:' + colorSol(q[4]) + '"></i></button></li>';
+            return '<li><button type="button" data-i="' + D.p.indexOf(q) + '"><b>' + q[0] + '</b><small>' + (S && S.p[q[1]] ? S.p[q[1]].n : '') + '</small><i style="background:' + col(q[4]) + '"></i></button></li>';
           }).join('') || '<li class="nada">Sin resultados</li>';
           sug.hidden = false;
         });
@@ -427,4 +446,31 @@
     } else arrancar();
   };
   document.querySelectorAll('.mapa-vivo').forEach(iniciarMapa);
+
+  // ---- Calculadora de aerotermia (mismo modelo que generar.py)
+  var espN = function (base, mu) {
+    var sd = 3.5, z = (base - mu) / sd, erf = function (x) { var t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
+    return (base - mu) * 0.5 * (1 + erf(z / Math.SQRT2)) + sd * Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
+  };
+  document.querySelectorAll('form.calc-aero').forEach(function (f) {
+    var temps = JSON.parse(f.dataset.temps), precios = JSON.parse(f.dataset.precios), rend = JSON.parse(f.dataset.rend);
+    var acsA = +f.dataset.acs, h90 = +f.dataset.h, out = f.querySelector('.aero-res');
+    f.elements.sis.addEventListener('change', function () { f.elements.pc.value = precios[f.elements.sis.value]; });
+    var calc = function () {
+      var h = h90 * num(f, 'm2') / 90 * parseFloat(f.elements.aisl.value), tot = 0, elec = 0;
+      temps.forEach(function (t, i) {
+        var q = h * DIAS_MES[i] * espN(15, t) * 24, acs = acsA / 12;
+        var cop = Math.max(1.8, Math.min(4.6, 3.3 + 0.08 * (t - 7))), copA = Math.max(2, Math.min(3.6, 2.8 + 0.04 * (t - 10)));
+        tot += q + acs; elec += q / cop + acs / copA;
+      });
+      var sis = f.elements.sis.value, actual = tot / rend[sis] * num(f, 'pc'), aero = elec * num(f, 'luz'), ah = actual - aero;
+      var anos = ah > 0 ? num(f, 'coste') / ah : 99;
+      out.innerHTML = '<div class="sol-grande aero-grande"><span>' + (ah > 0 ? 'Ahorras' : 'Pagarías más:') + '</span><strong>' + eur0(Math.abs(ah)) + ' al año</strong><small>' + (anos < 40 ? 'se paga en ' + unDec(anos) + ' años' : 'no llega a pagarse') + '</small></div>' +
+        '<div class="res"><div><span>Gastas ahora</span><strong>' + eur0(actual) + '/año</strong></div>' +
+        '<div class="dest"><span>Con aerotermia</span><strong>' + eur0(aero) + '/año</strong></div>' +
+        '<div><span>Rendimiento medio</span><strong>' + unDec(tot / elec) + '</strong></div></div>' +
+        '<p class="nota">Calor necesario: ' + Math.round(tot).toLocaleString('es-ES') + ' kWh/año · luz que gasta la aerotermia: ' + Math.round(elec).toLocaleString('es-ES') + ' kWh/año.</p>';
+    };
+    f.addEventListener('input', calc); f.addEventListener('change', calc); calc();
+  });
 })();

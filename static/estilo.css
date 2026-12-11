@@ -331,3 +331,12 @@ footer p{margin:.4em 0}
 @media (max-width:640px){.mapa-vivo{--alto:62vh;border-radius:18px;padding:8px}.mv-zoom button{width:40px;height:40px}.mapa-vivo.mv-mini{--alto:240px}}
 [hidden]{display:none!important}
 @media (max-width:640px){.mapa-vivo .mv-lienzo{height:auto;aspect-ratio:800/760}}
+
+/* Aerotermia */
+.hero-frio{background:linear-gradient(135deg,#1e3a8a,#2563eb 60%,#38bdf8)}
+.hero-frio::after{content:"❄️";opacity:.18}
+.mv-frio .mv-ley i{background:linear-gradient(90deg,#fde08b,#abd9e9,#74add1,#4575b4,#313695)}
+.aero-grande{background:linear-gradient(135deg,#1e3a8a,#2563eb)}
+.teaser-frio{display:flex;gap:14px;align-items:center;margin:14px 0;text-decoration:none;color:var(--ink);background:linear-gradient(135deg,#eff6ff,#fff);border:2px solid #bfdbfe}
+.teaser-frio .i{font-size:2rem}
+.teaser-frio small{display:block;color:var(--muted)}

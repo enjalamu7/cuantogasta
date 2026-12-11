@@ -202,7 +202,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
     ld = ""
     for j in (jsonld if isinstance(jsonld, list) else [jsonld] if jsonld else []):
         ld += f'<script type="application/ld+json">{json.dumps(j, ensure_ascii=False)}</script>\n'
-    nav = [("/", "⚡", "Hoy"), ("/placas-solares/", "☀️", "Placas solares"), ("/pvpc-o-tarifa-fija/", "⚖️", "¿PVPC o fija?"), ("/cuanto-consume/", "🔌", "Aparatos"),
+    nav = [("/", "⚡", "Hoy"), ("/placas-solares/", "☀️", "Placas solares"), ("/aerotermia/", "❄️", "Aerotermia"), ("/pvpc-o-tarifa-fija/", "⚖️", "¿PVPC o fija?"), ("/cuanto-consume/", "🔌", "Aparatos"),
            ("/comparar/", "🆚", "Comparar"), ("/electrodomesticos-que-menos-gastan/", "🏆", "Los que menos gastan")]
     nav_html = "".join(f'<a href="{url(r)}"{" aria-current=page" if r == ruta else ""}><span>{i}</span>{t}</a>' for r, i, t in nav)
     doc = f"""<!DOCTYPE html>
@@ -220,7 +220,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <meta property="og:locale" content="es_ES">
 <meta name="theme-color" content="#0b1f1c">
 <link rel="icon" href="{url('/static/icono.svg')}" type="image/svg+xml">
-<link rel="stylesheet" href="{url('/static/estilo.css')}?v=20">
+<link rel="stylesheet" href="{url('/static/estilo.css')}?v=21">
 {ld}</head>
 <body>
 <header class="top"><div class="wrap top-in">
@@ -235,7 +235,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables.</p>
 <p><a href="{url('/precio-luz-manana/')}">Precio de mañana</a> · <a href="{url('/calculadora-consumo-electrico/')}">Calculadora</a> · <a href="{url('/precio-luz/')}">Histórico</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
 </div></footer>
-<script src="{url('/static/app.js')}?v=20" defer></script>
+<script src="{url('/static/app.js')}?v=21" defer></script>
 </body>
 </html>
 """
@@ -1028,6 +1028,7 @@ def generar_solar():
 
     if lista:
         generar_municipios(filas, lista)
+        generar_aerotermia(municipios_aero(lista))
     generar_kit_balcon(filas, datos_js)
     return filas
 
@@ -1206,6 +1207,18 @@ def bloque_municipios_prov(f: dict, lista: list) -> str:
             + (f'<details class="card todos-muni"><summary>📍 Ver los {len(con)} municipios con ficha</summary><div class="lista-muni">{todos}</div></details>' if con else ""))
 
 
+_TEMPS_INE: set = set()
+
+
+def enlace_aero(t: dict) -> str:
+    if not _TEMPS_INE and F_TEMP.exists():
+        _TEMPS_INE.update(json.loads(F_TEMP.read_text(encoding="utf-8")).keys())
+    if t["ine"] not in _TEMPS_INE:
+        return ""
+    return (f'<a class="card teaser-frio" href="{url(t["ruta"].replace("/placas-solares/", "/aerotermia/", 1))}"><span class="i">❄️</span>'
+            f'<div><b>¿Y la calefacción en {html.escape(t["n"])}?</b><small>Mira cuánto ahorrarías con aerotermia con el clima real del municipio →</small></div></a>')
+
+
 def generar_municipios(filas: list, lista: list):
     media_es = sum(t["kwh"] for t in lista) / len(lista)
     total = len(lista)
@@ -1253,6 +1266,7 @@ def generar_municipios(filas: list, lista: list):
 <h2>🧮 Calcula tu casa en {n}</h2>
 {form_solar_muni(filas, t)}
 {datos_sol_json(filas, extra)}
+{enlace_aero(t)}
 {caja_solar_amazon()}
 {faq_html(faq)}
 <h2>Municipios cercanos</h2>
@@ -1261,6 +1275,259 @@ def generar_municipios(filas: list, lista: list):
         pagina(t["ruta"], f"¿Compensan las placas solares en {t['n']}? Ahorro y años de amortización | {NOMBRE}",
                f"En {t['n']} ({p['nombre']}) cada kWp produce {t['kwh']} kWh al año. Una vivienda tipo ahorra {eur(r['ahorro'], 0)} al año y amortiza las placas en {dec(r['anos'], 1)} años.",
                cuerpo, faq_ld(faq))
+
+
+# --------------------------------------------------------------------------- aerotermia por municipio
+from solar import F_TEMP  # noqa: E402
+
+AERO = dict(m2=90, h90=0.17, acs=1800, coste=10000, luz=0.18)
+# sistema: (nombre, icono, precio €/kWh de combustible, rendimiento)
+SIS_AERO = {
+    "gas": ("Caldera de gas natural", "🔵", 0.08, 0.92),
+    "gasoil": ("Caldera de gasóleo", "🛢️", 0.10, 0.88),
+    "electrico": ("Radiadores eléctricos", "🔌", 0.18, 1.0),
+    "butano": ("Bombona de butano", "🟠", 0.11, 0.9),
+}
+
+
+def miles(x: float) -> str:
+    return f"{x:,.0f}".replace(",", ".")
+
+
+def _normal_esp(base: float, mu: float, sd: float = 3.5) -> float:
+    """E[max(0, base - T)] con T ~ Normal(mu, sd): grados-día medios por día."""
+    z = (base - mu) / sd
+    return (base - mu) * 0.5 * (1 + math.erf(z / math.sqrt(2))) + sd * math.exp(-z * z / 2) / math.sqrt(2 * math.pi)
+
+
+def calor(temps: list, m2: float = 90, aisl: float = 1.0) -> dict:
+    """Demanda de calefacción y ACS mes a mes y consumo eléctrico de la aerotermia."""
+    h = AERO["h90"] * m2 / 90 * aisl
+    meses, gd, elec = [], 0.0, 0.0
+    for i, t in enumerate(temps):
+        g = DIAS_MES[i] * _normal_esp(15, t)
+        q = h * g * 24
+        acs = AERO["acs"] / 12
+        cop = max(1.8, min(4.6, 3.3 + 0.08 * (t - 7)))
+        cop_acs = max(2.0, min(3.6, 2.8 + 0.04 * (t - 10)))
+        e = q / cop + acs / cop_acs
+        meses.append((q, acs, e))
+        gd += g
+        elec += e
+    cal = sum(m[0] for m in meses)
+    tot = cal + AERO["acs"]
+    return dict(gd=gd, cal=cal, total=tot, elec=elec, scop=tot / elec if elec else 0, meses=meses)
+
+
+def comparar_aero(c: dict) -> dict:
+    aero = c["elec"] * AERO["luz"]
+    res = {}
+    for k, (n, i, p, r) in SIS_AERO.items():
+        coste = c["total"] / r * p
+        ah = coste - aero
+        res[k] = dict(coste=coste, ahorro=ah, anos=AERO["coste"] / ah if ah > 0 else 99)
+    return dict(aero=aero, sis=res)
+
+
+def municipios_aero(lista: list) -> list:
+    if not F_TEMP.exists():
+        return []
+    temps = json.loads(F_TEMP.read_text(encoding="utf-8"))
+    out = []
+    for t in lista:
+        if t["ine"] not in temps or not t["ruta"]:
+            continue
+        a = dict(t)
+        a["temps"] = temps[t["ine"]]
+        a["c"] = calor(a["temps"])
+        a["cmp"] = comparar_aero(a["c"])
+        a["ruta_a"] = t["ruta"].replace("/placas-solares/", "/aerotermia/", 1)
+        out.append(a)
+    out.sort(key=lambda a: -a["c"]["cal"])
+    for i, a in enumerate(out, 1):
+        a["pos_frio"] = i
+    return out
+
+
+def exportar_puntos_aero(aero: list):
+    mapa = json.loads(F_MAPA.read_text(encoding="utf-8"))
+    pts = []
+    for a in sorted(aero, key=lambda a: a["pob"]):
+        x, y = proyectar(a["lat"], a["lon"])
+        pts.append([a["n"], a["ine"][:2], x, y, round(a["c"]["cal"]), a["pob"], a["ruta_a"][len("/aerotermia/"):],
+                    round(a["cmp"]["sis"]["gas"]["ahorro"]), round(a["cmp"]["sis"]["gasoil"]["ahorro"]), round(a["cmp"]["sis"]["electrico"]["ahorro"])])
+    vals = sorted(p[4] for p in pts)
+    meta = dict(modo="frio", min=vals[len(vals) // 50], max=vals[-len(vals) // 50], base=url("/aerotermia/"))
+    (DIST / "datos").mkdir(parents=True, exist_ok=True)
+    (DIST / "datos" / "frio-municipios.json").write_text(
+        json.dumps({"prov": mapa, "base": url("/aerotermia/"), "meta": meta, "p": pts}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def mapa_frio(foco: str = "", mini: bool = False) -> str:
+    m = mapa_vivo(foco=foco, mini=mini).replace(url("/datos/sol-municipios.json"), url("/datos/frio-municipios.json"))
+    m = m.replace('class="mapa-vivo', 'class="mapa-vivo mv-frio', 1).replace("☀️ Cargando 8.000 municipios…", "❄️ Cargando el frío de cada municipio…")
+    return m.replace('<div class="mv-ley"><span>Menos sol</span><i></i><span>Más sol</span><small>kWh que produce cada kWp al año</small></div>',
+                     '<div class="mv-ley"><span>Templado</span><i></i><span>Frío</span><small>Energía para calentar una vivienda tipo de 90 m² al año</small></div>')
+
+
+def grafico_frio(a: dict) -> str:
+    ms = a["c"]["meses"]
+    mx = max(q + acs for q, acs, e in ms) * 1.1 or 1
+    b = []
+    for i, (q, acs, e) in enumerate(ms):
+        x = i * 50
+        hq, he = (q + acs) / mx * 140, e / mx * 140
+        b.append(f'<rect x="{x + 8}" y="{150 - hq:.1f}" width="18" height="{hq:.1f}" rx="4" fill="#60a5fa"><title>{MES_CORTO[i]}: necesitas {q + acs:.0f} kWh de calor</title></rect>'
+                 f'<rect x="{x + 27}" y="{150 - he:.1f}" width="18" height="{he:.1f}" rx="4" fill="#f59e0b"><title>{MES_CORTO[i]}: la aerotermia gasta {e:.0f} kWh de luz</title></rect>'
+                 f'<text x="{x + 26}" y="168" text-anchor="middle">{MES_CORTO[i]} {a["temps"][i]:.0f}º</text>')
+    return (f'<div class="card"><p class="plan-tit">❄️ Calor que necesitas frente a la luz que gasta la aerotermia</p><svg class="meses" viewBox="0 0 600 175">{"".join(b)}</svg>'
+            '<div class="leyenda"><span class="ley" style="background:#60a5fa"></span>Calor que necesita la casa (calefacción + agua caliente)<span class="ley" style="background:#f59e0b"></span>Luz que gasta la aerotermia</div></div>')
+
+
+def form_aero(temps: list, nombre: str) -> str:
+    ops = "".join(f'<option value="{k}"{" selected" if k == "gas" else ""}>{i} {n}</option>' for k, (n, i, p, r) in SIS_AERO.items())
+    precios = json.dumps({k: p for k, (n, i, p, r) in SIS_AERO.items()})
+    rend = json.dumps({k: r for k, (n, i, p, r) in SIS_AERO.items()})
+    return f"""<form class="card calc-aero" onsubmit="return false" data-temps='{json.dumps(temps)}' data-precios='{precios}' data-rend='{rend}' data-acs="{AERO['acs']}" data-h="{AERO['h90']}">
+<div class="campos">
+<label>🏠 Metros de la vivienda<input name="m2" type="number" min="30" max="400" step="5" value="{AERO['m2']}"></label>
+<label>🧱 Aislamiento<select name="aisl"><option value="0.6">Bueno (casa nueva o reformada)</option><option value="1" selected>Normal</option><option value="1.4">Malo (casa antigua)</option></select></label>
+<label>🔥 Lo que tienes ahora<select name="sis">{ops}</select></label>
+<label>💶 Precio de tu combustible (€/kWh)<input name="pc" type="number" min="0" step="0.01" value="0.08"></label>
+<label>⚡ Precio de la luz (€/kWh)<input name="luz" type="number" min="0" step="0.01" value="{AERO['luz']}"></label>
+<label>🧾 Precio de la aerotermia (€)<input name="coste" type="number" min="1000" step="500" value="{AERO['coste']}"></label>
+</div>
+<p class="nota">Clima real de {html.escape(nombre)} (temperaturas medias 2014-2023, PVGIS). Incluye calefacción y agua caliente.</p>
+<div class="sol-res aero-res"></div>
+</form>"""
+
+
+def generar_aerotermia(aero: list):
+    if not aero:
+        return
+    exportar_puntos_aero(aero)
+    por_prov: dict = {}
+    for a in aero:
+        por_prov.setdefault(a["prov"]["slug"], []).append(a)
+    frio, templado = aero[0], aero[-1]
+    capitales = {}
+    for s, ts in por_prov.items():
+        capitales[s] = max(ts, key=lambda a: a["pob"])
+    mad = capitales.get("madrid") or aero[len(aero) // 2]
+    tabla = "".join(
+        f'<tr><td><a href="{url("/aerotermia/" + s + "/")}">{ts[0]["prov"]["nombre"]}</a></td><td>{len(ts)}</td>'
+        f'<td>{eur(sum(a["cmp"]["sis"]["gas"]["ahorro"] for a in ts) / len(ts), 0)}</td><td>{eur(sum(a["cmp"]["sis"]["gasoil"]["ahorro"] for a in ts) / len(ts), 0)}</td></tr>'
+        for s, ts in sorted(por_prov.items(), key=lambda kv: kv[1][0]["prov"]["nombre"]))
+    faq = [
+        ("¿Compensa la aerotermia frente al gas natural?",
+         f"Depende mucho del clima y del precio de la luz. Con una vivienda tipo de 90 m², frente a una caldera de gas se ahorra entre {eur(min(a['cmp']['sis']['gas']['ahorro'] for a in aero), 0)} y {eur(max(a['cmp']['sis']['gas']['ahorro'] for a in aero), 0)} al año según el municipio. Frente a gasóleo o radiadores eléctricos el ahorro es mucho mayor."),
+        ("¿Dónde compensa más la aerotermia?",
+         f"Donde más frío hace, porque hay más calefacción que ahorrar, aunque la bomba de calor rinde algo menos. En {frio['n']} una vivienda tipo necesita {miles(frio['c']['cal'])} kWh de calefacción al año; en {templado['n']}, solo {miles(templado['c']['cal'])}."),
+        ("¿Cómo se calcula?",
+         "Con la temperatura media de cada mes de 2014 a 2023 en cada municipio (PVGIS, Comisión Europea) se calculan los grados-día de calefacción. El rendimiento de la bomba de calor (COP) baja cuando hace más frío, y se calcula mes a mes. Los precios y el tamaño de la casa se pueden cambiar en la calculadora."),
+        ("¿Qué no incluye?", "Subvenciones, deducciones en el IRPF, bonificaciones del IBI ni el coste de cambiar radiadores. Tampoco el término fijo de gas que dejarías de pagar, que mejora el ahorro de la aerotermia."),
+    ]
+    cuerpo = f"""
+<section class="hero hero-frio"><p class="fecha">❄️ Nuevo · clima real de {miles(len(aero))} municipios</p>
+<h1>¿Compensa la aerotermia en tu pueblo?</h1>
+<p class="sub">El frío de cada municipio de España y lo que ahorrarías cambiando tu calefacción por aerotermia.</p>
+<div class="chips"><span class="chip">🥶 Más frío: <b>{html.escape(frio['n'])}</b></span><span class="chip">🌴 Más templado: <b>{html.escape(templado['n'])}</b></span></div>
+</section>
+{mapa_frio()}
+<h2>🧮 Calcula tu casa</h2>
+<p class="nota">Con el clima de {html.escape(mad['n'])}. Para el de tu pueblo, búscalo en el mapa y abre su ficha.</p>
+{form_aero(mad['temps'], mad['n'])}
+<h2>📍 Por provincias</h2>
+<div class="card"><table class="horas"><thead><tr><th>Provincia</th><th>Municipios</th><th>Ahorro vs gas</th><th>Ahorro vs gasóleo</th></tr></thead><tbody>{tabla}</tbody></table>
+<p class="nota">Ahorro medio al año de una vivienda tipo de 90 m² con aislamiento normal.</p></div>
+<div class="decide" style="margin-top:14px">
+<a class="card dec" href="{url('/placas-solares/')}"><span class="i">☀️</span><b>Mapa Solar</b><small>¿Se pagan las placas en tu pueblo?</small></a>
+<a class="card dec" href="{url('/que-calefaccion-gasta-menos/')}"><span class="i">🔥</span><b>Calefacción eléctrica</b><small>Qué aparato gasta menos</small></a>
+</div>
+{caja_aero_amazon()}
+{faq_html(faq)}
+"""
+    pagina("/aerotermia/", f"¿Compensa la aerotermia en tu pueblo? Mapa del frío y calculadora con clima real | {NOMBRE}",
+           f"Mapa interactivo con el clima real de {miles(len(aero))} municipios: cuánto ahorrarías con aerotermia frente a gas, gasóleo o radiadores eléctricos y en cuántos años se paga.",
+           cuerpo, faq_ld(faq))
+
+    for s, ts in por_prov.items():
+        p = ts[0]["prov"]
+        cap = capitales[s]
+        filas_t = "".join(
+            f'<tr><td><a href="{url(a["ruta_a"])}">{html.escape(a["n"])}</a></td><td>{miles(a["c"]["cal"])}</td><td>{eur(a["cmp"]["sis"]["gas"]["ahorro"], 0)}</td><td>{eur(a["cmp"]["sis"]["gasoil"]["ahorro"], 0)}</td></tr>'
+            for a in sorted(ts, key=lambda a: -a["c"]["cal"]))
+        cuerpo = f"""
+<p class="miga"><a href="{url('/aerotermia/')}">Aerotermia</a> › {p['nombre']}</p>
+<section class="hero hero-frio"><h1>¿Compensa la aerotermia en {p['nombre']}?</h1>
+<p class="sub">{len(ts)} municipios de {p['nombre']} con su clima real.</p></section>
+<h2>🧮 Calcula tu casa en {html.escape(cap['n'])}</h2>
+{form_aero(cap['temps'], cap['n'])}
+<h2>❄️ Municipios de {p['nombre']}, del más frío al más templado</h2>
+<div class="card"><table class="horas"><thead><tr><th>Municipio</th><th>Calefacción (kWh/año)</th><th>Ahorro vs gas</th><th>Ahorro vs gasóleo</th></tr></thead><tbody>{filas_t}</tbody></table></div>
+{caja_aero_amazon()}
+"""
+        pagina(f"/aerotermia/{s}/", f"Aerotermia en {p['nombre']}: ahorro por municipio con clima real | {NOMBRE}",
+               f"Cuánto ahorra la aerotermia en los {len(ts)} municipios de {p['nombre']} frente a gas, gasóleo o radiadores eléctricos, con temperaturas reales.",
+               cuerpo)
+
+    for a in aero:
+        n = html.escape(a["n"])
+        p = a["prov"]
+        cm = a["cmp"]
+        g, go, el = cm["sis"]["gas"], cm["sis"]["gasoil"], cm["sis"]["electrico"]
+        cerca = sorted((x for x in aero if x is not a), key=lambda x: (x["lat"] - a["lat"]) ** 2 + ((x["lon"] - a["lon"]) * 0.77) ** 2)[:6]
+        anos_txt = lambda x: "no se paga" if x >= 40 else f"{dec(x, 1)} años"  # noqa: E731
+        filas_s = "".join(
+            f'<tr><td>{SIS_AERO[k][1]} {SIS_AERO[k][0]}</td><td>{eur(v["coste"], 0)}</td><td><b>{eur(v["ahorro"], 0)}</b></td><td>{anos_txt(v["anos"])}</td></tr>'
+            for k, v in cm["sis"].items())
+        veredicto = ("✅ Sí compensa si ahora usas gasóleo, butano o radiadores eléctricos." if go["anos"] < 15 else "🤔 Solo compensa frente a radiadores eléctricos.")
+        if g["anos"] < 12:
+            veredicto = "✅ Compensa incluso frente al gas natural."
+        faq = [
+            (f"¿Compensa la aerotermia en {a['n']}?",
+             f"En {a['n']} una vivienda tipo de 90 m² necesita unos {miles(a['c']['cal'])} kWh al año de calefacción. Con aerotermia gastaría unos {eur(cm['aero'], 0)} al año en luz; frente a una caldera de gas ahorraría {eur(g['ahorro'], 0)} al año y frente a gasóleo, {eur(go['ahorro'], 0)}."),
+            (f"¿Cuánto rinde una bomba de calor en {a['n']}?",
+             f"Con el clima de {a['n']}, el rendimiento medio de la temporada (SCOP) sale en torno a {dec(a['c']['scop'], 1)}: por cada kWh de luz da {dec(a['c']['scop'], 1)} kWh de calor."),
+            (f"¿Cuánto frío hace en invierno en {a['n']}?",
+             f"La temperatura media de enero de 2014 a 2023 fue de {dec(a['temps'][0], 1)} ºC y la de julio, de {dec(a['temps'][6], 1)} ºC. Suma unos {miles(a['c']['gd'])} grados-día de calefacción al año."),
+        ]
+        cuerpo = f"""
+<p class="miga"><a href="{url('/aerotermia/')}">Aerotermia</a> › <a href="{url('/aerotermia/' + p['slug'] + '/')}">{p['nombre']}</a> › {n}</p>
+<section class="hero hero-frio"><p class="fecha">❄️ #{a['pos_frio']} de {miles(len(aero))} municipios por frío</p>
+<h1>¿Compensa la aerotermia en {n}?</h1>
+<div class="hero-precio"><strong>{eur(go['ahorro'], 0)}</strong><span>al año<em>de ahorro frente a gasóleo</em></span></div>
+<div class="chips"><span class="chip">🔵 Frente a gas: <b>{eur(g['ahorro'], 0)}/año</b></span><span class="chip">🔌 Frente a radiadores: <b>{eur(el['ahorro'], 0)}/año</b></span><span class="chip">🌡️ Enero: <b>{dec(a['temps'][0], 1)} ºC</b></span></div>
+</section>
+<div class="card info"><span class="i">💡</span><p>{veredicto} Vivienda tipo de 90 m² con aislamiento normal; cambia los datos en la calculadora.</p></div>
+<div class="card"><table class="horas"><thead><tr><th>Ahora tienes</th><th>Gastas al año</th><th>Ahorro con aerotermia</th><th>Se paga en</th></tr></thead><tbody>{filas_s}</tbody></table>
+<p class="nota">Con aerotermia gastarías unos <b>{eur(cm['aero'], 0)}</b> al año de luz. Instalación aire-agua con agua caliente: {eur(AERO['coste'], 0)}.</p></div>
+{grafico_frio(a)}
+<h2>🧮 Calcula tu casa en {n}</h2>
+{form_aero(a['temps'], a['n'])}
+{mapa_frio(foco=a['ruta_a'][len('/aerotermia/'):])}
+<div class="decide" style="margin-top:14px">
+<a class="card dec" href="{url(a['ruta'])}"><span class="i">☀️</span><b>Placas solares en {n}</b><small>¿En cuántos años se pagan?</small></a>
+<a class="card dec" href="{url('/aerotermia/' + p['slug'] + '/')}"><span class="i">📍</span><b>Más municipios de {p['nombre']}</b><small>Del más frío al más templado</small></a>
+</div>
+{caja_aero_amazon()}
+{faq_html(faq)}
+<h2>Municipios cercanos</h2>
+<div class="rejilla">{''.join(f'<a class="tile" href="{url(c["ruta_a"])}"><span class="n">{html.escape(c["n"])}</span><strong>{eur(c["cmp"]["sis"]["gas"]["ahorro"], 0)}/año</strong><small>ahorro frente a gas</small></a>' for c in cerca)}</div>
+"""
+        pagina(a["ruta_a"], f"¿Compensa la aerotermia en {a['n']}? Ahorro real con su clima | {NOMBRE}",
+               f"En {a['n']} ({p['nombre']}) la aerotermia ahorra unos {eur(g['ahorro'], 0)} al año frente a gas y {eur(go['ahorro'], 0)} frente a gasóleo en una vivienda de 90 m², con temperaturas reales.",
+               cuerpo, faq_ld(faq))
+
+
+def caja_aero_amazon() -> str:
+    items = [("🌡️", "Termostato inteligente", "Ahorra hasta un 10-15 % de calefacción", "termostato inteligente wifi calefaccion"),
+             ("🪟", "Burletes y aislante de ventanas", "Lo más barato para perder menos calor", "burlete ventanas aislante"),
+             ("♨️", "Válvulas termostáticas", "Cada habitación a su temperatura", "valvula termostatica radiador"),
+             ("🌀", "Bomba de calor aire-aire", "Split con bomba de calor A+++", "aire acondicionado bomba de calor inverter a+++")]
+    return ('<h2>🛒 Para gastar menos en calefacción</h2><div class="rejilla gadgets">' + "".join(
+        f'<a class="gadget" href="{amazon(q)}" rel="sponsored nofollow noopener" target="_blank"><span class="i">{i}</span><strong>{t}</strong><small>{d}</small><em>Ver en Amazon →</em></a>'
+        for i, t, d, q in items) + "</div>")
 
 
 if __name__ == "__main__":

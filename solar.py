@@ -175,9 +175,54 @@ def descargar_municipios(hilos: int = 12):
     print("FIN. con datos:", sum(1 for v in d.values() if "kwh" in v), "de", len(d), flush=True)
 
 
+F_TEMP = RAIZ / "data" / "temperaturas.json"
+
+
+def descargar_temperaturas(pob_min: int = 2000, hilos: int = 6):
+    """Temperatura media mensual 2014-2023 (PVGIS MRcalc) de los municipios con página. Reanudable."""
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    muni = json.loads(F_MUNI.read_text(encoding="utf-8"))
+    temp = json.loads(F_TEMP.read_text(encoding="utf-8")) if F_TEMP.exists() else {}
+    pend = [c for c, v in muni.items() if v["pob"] >= pob_min and c not in temp]
+    print("pendientes:", len(pend), flush=True)
+    lock = threading.Lock()
+
+    def uno(c):
+        v = muni[c]
+        u = (f"https://re.jrc.ec.europa.eu/api/v5_3/MRcalc?lat={v['lat']}&lon={v['lon']}&horirrad=1&avtemp=1"
+             "&startyear=2014&endyear=2023&outputformat=json")
+        for intento in range(4):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "cuantogasta/1.0"}), timeout=60) as r:
+                    j = json.load(r)
+                meses = [[] for _ in range(12)]
+                for x in j["outputs"]["monthly"]:
+                    meses[x["month"] - 1].append(x["T2m"])
+                with lock:
+                    temp[c] = [round(sum(m) / len(m), 1) for m in meses]
+                    if len(temp) % 300 == 0:
+                        F_TEMP.write_text(json.dumps(temp, separators=(",", ":")), encoding="utf-8")
+                        print("hechos", len(temp), flush=True)
+                return
+            except urllib.error.HTTPError as e:
+                if e.code == 400:
+                    return
+                time.sleep(3 * (intento + 1))
+            except Exception:
+                time.sleep(3 * (intento + 1))
+
+    with ThreadPoolExecutor(hilos) as ex:
+        list(ex.map(uno, pend))
+    F_TEMP.write_text(json.dumps(temp, separators=(",", ":")), encoding="utf-8")
+    print("FIN temperaturas:", len(temp), flush=True)
+
+
 if __name__ == "__main__":
     if "--importar" in sys.argv:
         importar_municipios(sys.argv[sys.argv.index("--importar") + 1])
+    elif "--temperaturas" in sys.argv:
+        descargar_temperaturas()
     elif "--municipios" in sys.argv:
         descargar_municipios()
     elif "--mapa" in sys.argv:
