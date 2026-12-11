@@ -14,7 +14,6 @@
     var det = g.querySelector('.det'), barras = g.querySelectorAll('.b');
     var elegir = function (b) {
       barras.forEach(function (x) { x.classList.toggle('sel', x === b); });
-      g.querySelectorAll('.plan-fila.on').forEach(function (x) { x.classList.remove('on'); });
       var h = +b.dataset.hora, dos = function (n) { return (n < 10 ? '0' : '') + n; };
       var esAhora = g.dataset.fecha === hoy && h === hora;
       det.querySelector('.det-h').textContent = dos(h) + ':00 – ' + dos((h + 1) % 24) + ':00' + (esAhora ? ' · ahora' : '');
@@ -27,19 +26,25 @@
       b.addEventListener('mouseenter', function () { elegir(b); });
       b.addEventListener('focus', function () { elegir(b); });
     });
-    // Filas del plan: resaltan su franja en el gráfico
-    g.querySelectorAll('.plan-fila').forEach(function (f) {
-      var ver = function () {
-        var ini = +f.dataset.ini, n = +f.dataset.n;
-        barras.forEach(function (x) { var h = +x.dataset.hora; x.classList.toggle('sel', h >= ini && h < ini + n); });
-        g.querySelectorAll('.plan-fila').forEach(function (x) { x.classList.toggle('on', x === f); });
-        det.querySelector('.det-h').textContent = f.dataset.nombre + ' · de ' + ini + ' a ' + ((ini + n) % 24) + ' h';
-        det.querySelector('.det-p').textContent = f.dataset.sin;
-        det.querySelector('.det-c').textContent = f.dataset.con;
-        var nn = det.querySelector('.det-n'); nn.className = 'det-n bajo'; nn.textContent = '🟢 Franja más barata';
-      };
-      f.addEventListener('click', ver); f.addEventListener('mouseenter', ver); f.addEventListener('focus', ver);
-    });
+    // ¿Compensa esperar? En la página de hoy, compara ponerlo ahora con ponerlo en su franja barata
+    if (g.dataset.fecha === hoy) {
+      var precio = function (h) { var b = barras[h]; return b ? parseFloat(b.dataset.sin.replace(',', '.')) : null; };
+      var IMP = 1.0511269632 * 1.21;
+      g.querySelector('.esp-ref').textContent = 'frente a ponerlo ahora';
+      g.querySelectorAll('.esp').forEach(function (r) {
+        var n = +r.dataset.n, ini = +r.dataset.ini, suma = 0, k = 0;
+        for (var h = hora; h < Math.min(hora + n, barras.length); h++) { suma += precio(h); k++; }
+        var ahora = suma / k, ahorro = +r.dataset.kwh * (ahora - +r.dataset.mejor) * IMP;
+        var a = r.querySelector('.esp-a');
+        if (hora >= ini + n) {
+          a.innerHTML = '<strong>—</strong><small>la franja ya pasó</small>';
+        } else if (ahorro < 0.01 || (hora >= ini && hora < ini + n)) {
+          a.innerHTML = '<strong>✅ Ahora</strong><small>es buen momento</small>'; r.classList.add('ya');
+        } else {
+          a.innerHTML = '<strong>' + fmt(ahorro) + '</strong><small>si esperas a las ' + ini + ' h</small>';
+        }
+      });
+    }
 
     // Deslizar el dedo o el ratón por el gráfico
     var svg = g.querySelector('svg');

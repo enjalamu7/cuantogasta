@@ -219,7 +219,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <meta property="og:locale" content="es_ES">
 <meta name="theme-color" content="#0b1f1c">
 <link rel="icon" href="{url('/static/icono.svg')}" type="image/svg+xml">
-<link rel="stylesheet" href="{url('/static/estilo.css')}?v=16">
+<link rel="stylesheet" href="{url('/static/estilo.css')}?v=17">
 {ld}</head>
 <body>
 <header class="top"><div class="wrap top-in">
@@ -234,7 +234,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables.</p>
 <p><a href="{url('/precio-luz/')}">Histórico</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
 </div></footer>
-<script src="{url('/static/app.js')}?v=16" defer></script>
+<script src="{url('/static/app.js')}?v=17" defer></script>
 </body>
 </html>
 """
@@ -264,40 +264,54 @@ def grafico(precios: list, fecha: str) -> str:
             f'<rect class="barra-h" x="{x}" y="{alto - alt:.1f}" width="{ancho_barra}" height="{alt:.1f}" rx="6"/>'
             + '</g>')
     ancho = len(precios) * (ancho_barra + hueco) - hueco
+    fi, _ = mejor_ventana(precios, FRANJA)
+    banda = (f'<rect class="franja" x="{fi * (ancho_barra + hueco) - hueco / 2}" y="0" '
+             f'width="{FRANJA * (ancho_barra + hueco)}" height="{alto}" rx="8"/>')
     hm = min(range(len(precios)), key=precios.__getitem__)
     pm = precios[hm]
     return (f'<div class="card grafico" data-fecha="{fecha}">'
             f'<div class="det"><div><span class="det-h">{hm:02d}:00 – {(hm + 1) % 24:02d}:00</span>'
             f'<strong class="det-p">{dec(kwh(pm), 4)}</strong><small>€/kWh · <b class="det-c">{dec(kwh(pm) * IMP, 3)}</b> € con impuestos</small></div>'
             f'<span class="det-n {nivel(pm, precios)}">{NIVEL_TXT[nivel(pm, precios)]}</span></div>'
-            f'<svg viewBox="0 0 {ancho} {alto}" preserveAspectRatio="none" role="group" aria-label="Precio de la luz por horas el {fecha_larga(fecha)}">{"".join(barras)}</svg>'
+            f'<div class="ejes franja-fila"><span class="franja-lab" style="grid-column:{fi + 1}/span {FRANJA}">🟢 Mejor franja {fi}–{fi + FRANJA} h</span></div>'
+            f'<svg viewBox="0 0 {ancho} {alto}" preserveAspectRatio="none" role="group" aria-label="Precio de la luz por horas el {fecha_larga(fecha)}">{banda}{"".join(barras)}</svg>'
             f'<div class="ejes">{"".join(f'<span style="grid-column:{h + 1}">{h}h</span>' for h in range(0, len(precios), 3))}</div>'
-            + plan_horas(precios) +
-            '<p class="pista-txt">👆 Toca una barra o un aparato para ver su precio</p></div>')
+            + '<p class="pista-txt">👆 Toca una barra para ver el precio de esa hora</p>'
+            + compensa_esperar(precios) + '</div>')
 
 
 DURACION = {"lavadora": 2, "lavavajillas": 3, "secadora": 2, "termo-electrico": 3, "coche-electrico": 5}
 
 
-def plan_horas(precios: list) -> str:
-    """Franja más barata de cada aparato programable, dibujada sobre las mismas 24 columnas que el gráfico."""
+FRANJA = 3  # horas de la "mejor franja" que se marca en el gráfico
+
+
+def energia(a: dict) -> float:
+    """kWh de un uso típico (un lavado, 100 km, el termo de un día...)."""
+    if a["modo"] == "uso":
+        return a["kwh_uso"]
+    return a["w"] / 1000 * a["factor"] * a.get("horas", 1)
+
+
+def compensa_esperar(precios: list) -> str:
+    """Cuánto se ahorra cada aparato programable si espera a su franja barata.
+    El servidor compara con la media del día; en la página de hoy, el navegador compara con la hora actual."""
+    media = sum(precios) / len(precios)
     filas = []
     for a in APARATOS:
         if not a.get("desplazable"):
             continue
         n = DURACION.get(a["slug"], 2)
         h, m = mejor_ventana(precios, n)
-        fin = h + n
-        texto = f'<b>{cap(a["nombre"])}</b> {h}–{fin % 24} h'
-        if fin <= 15:
-            txt = f'<span class="plan-txt" style="grid-column:{fin + 1}/-1">{texto}</span>'
-        else:
-            txt = f'<span class="plan-txt izq" style="grid-column:1/{h + 1}">{texto}</span>'
+        e = energia(a)
+        ahorro = e * kwh(media - m) * IMP
+        uso = a["uso"] if a["modo"] == "uso" else "día"
         filas.append(
-            f'<div class="plan-fila" data-ini="{h}" data-n="{n}" data-sin="{dec(kwh(m), 4)}" data-con="{dec(kwh(m) * IMP, 3)}" '
-            f'data-nombre="{ico(a["slug"])} {cap(a["nombre"])}" tabindex="0" role="button">'
-            f'<span class="plan-barra" style="grid-column:{h + 1}/span {n}">{ico(a["slug"])}</span>{txt}</div>')
-    return f'<div class="plan"><p class="plan-tit">🗓️ Mejor momento para…</p>{"".join(filas)}</div>'
+            f'<a class="esp" href="{url("/cuanto-consume/" + a["slug"] + "/")}" data-kwh="{e:.3f}" data-n="{n}" data-ini="{h}" data-mejor="{kwh(m):.5f}">'
+            f'<span class="i">{ico(a["slug"])}</span><span class="esp-n"><b>{cap(a["nombre"])}</b><small>por {uso} · mejor de {h} a {h + n} h</small></span>'
+            f'<span class="esp-a"><strong>{eur(ahorro)}</strong><small>de ahorro</small></span></a>')
+    return (f'<div class="esperar"><p class="plan-tit">⏳ ¿Compensa esperar? <small class="esp-ref">frente a ponerlo a cualquier hora</small></p>'
+            f'{"".join(filas)}</div>')
 
 
 def tile_aparato(a: dict, precio_kwh: float, con_precio: bool = True) -> str:
