@@ -219,7 +219,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <meta property="og:locale" content="es_ES">
 <meta name="theme-color" content="#0b1f1c">
 <link rel="icon" href="{url('/static/icono.svg')}" type="image/svg+xml">
-<link rel="stylesheet" href="{url('/static/estilo.css')}?v=15">
+<link rel="stylesheet" href="{url('/static/estilo.css')}?v=16">
 {ld}</head>
 <body>
 <header class="top"><div class="wrap top-in">
@@ -234,7 +234,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables.</p>
 <p><a href="{url('/precio-luz/')}">Histórico</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
 </div></footer>
-<script src="{url('/static/app.js')}?v=15" defer></script>
+<script src="{url('/static/app.js')}?v=16" defer></script>
 </body>
 </html>
 """
@@ -272,22 +272,32 @@ def grafico(precios: list, fecha: str) -> str:
             f'<span class="det-n {nivel(pm, precios)}">{NIVEL_TXT[nivel(pm, precios)]}</span></div>'
             f'<svg viewBox="0 0 {ancho} {alto}" preserveAspectRatio="none" role="group" aria-label="Precio de la luz por horas el {fecha_larga(fecha)}">{"".join(barras)}</svg>'
             f'<div class="ejes">{"".join(f'<span style="grid-column:{h + 1}">{h}h</span>' for h in range(0, len(precios), 3))}</div>'
-            '<p class="pista-txt">👆 Toca una barra para ver el precio de esa hora</p></div>')
+            + plan_horas(precios) +
+            '<p class="pista-txt">👆 Toca una barra o un aparato para ver su precio</p></div>')
 
 
 DURACION = {"lavadora": 2, "lavavajillas": 3, "secadora": 2, "termo-electrico": 3, "coche-electrico": 5}
 
 
-def bloque_mejores_horas(precios: list) -> str:
-    items = []
+def plan_horas(precios: list) -> str:
+    """Franja más barata de cada aparato programable, dibujada sobre las mismas 24 columnas que el gráfico."""
+    filas = []
     for a in APARATOS:
         if not a.get("desplazable"):
             continue
         n = DURACION.get(a["slug"], 2)
-        h, _ = mejor_ventana(precios, n)
-        items.append(f'<a class="hora-tile" href="{url("/cuanto-consume/" + a["slug"] + "/")}"><span class="i">{ico(a["slug"])}</span>'
-                     f'<small>{cap(a["nombre"])}</small><strong>{h}–{(h + n) % 24} h</strong></a>')
-    return f'<div class="fila-scroll">{"".join(items)}</div>'
+        h, m = mejor_ventana(precios, n)
+        fin = h + n
+        texto = f'<b>{cap(a["nombre"])}</b> {h}–{fin % 24} h'
+        if fin <= 15:
+            txt = f'<span class="plan-txt" style="grid-column:{fin + 1}/-1">{texto}</span>'
+        else:
+            txt = f'<span class="plan-txt izq" style="grid-column:1/{h + 1}">{texto}</span>'
+        filas.append(
+            f'<div class="plan-fila" data-ini="{h}" data-n="{n}" data-sin="{dec(kwh(m), 4)}" data-con="{dec(kwh(m) * IMP, 3)}" '
+            f'data-nombre="{ico(a["slug"])} {cap(a["nombre"])}" tabindex="0" role="button">'
+            f'<span class="plan-barra" style="grid-column:{h + 1}/span {n}">{ico(a["slug"])}</span>{txt}</div>')
+    return f'<div class="plan"><p class="plan-tit">🗓️ Mejor momento para…</p>{"".join(filas)}</div>'
 
 
 def tile_aparato(a: dict, precio_kwh: float, con_precio: bool = True) -> str:
@@ -347,15 +357,15 @@ def pagina_dia(ruta: str, fecha: str, precios: list, titulo: str, h1: str, extra
 <section class="hero" data-fecha="{fecha}">
 <p class="fecha">{cap(fecha_larga(fecha))}</p>
 <h1>{h1}</h1>
-<div class="hero-precio"><strong class="ahora-precio">{dec(kwh(r['media']), 4)}</strong><span>€/kWh <em class="ahora-lab">media del día</em><em class="ahora-imp">{dec(pm, 3)} € con impuestos</em></span></div>
+<p class="ahora-lab">📊 Media del día</p>
+<div class="hero-precio"><strong class="ahora-precio">{dec(kwh(r['media']), 4)}</strong><span>€/kWh<em class="ahora-imp">{dec(pm, 3)} € con impuestos</em></span></div>
 <div class="chips">
+<span class="chip chip-media" hidden>📊 Media del día <b>{dec(kwh(r['media']), 4)}</b></span>
 <span class="chip bajo">🟢 Más barata <b>{r['hmin']}–{(r['hmin'] + 1) % 24} h</b></span>
 <span class="chip alto">🔴 Más cara <b>{r['hmax']}–{(r['hmax'] + 1) % 24} h</b></span>
 </div>
 </section>
 {grafico(precios, fecha)}
-<h2>🕑 Mejor hora para…</h2>
-{bloque_mejores_horas(precios)}
 <h2>💶 Lo que cuesta encender…</h2>
 <div class="rejilla">{''.join(tile_aparato(next(a for a in APARATOS if a['slug'] == s), pm) for s in destacados)}</div>
 <p class="mas"><a href="{url('/cuanto-consume/')}">Ver los {len(APARATOS)} aparatos →</a></p>

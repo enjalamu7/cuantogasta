@@ -203,3 +203,19 @@ footer p{margin:.4em 0}
   .info{flex-direction:column;align-items:flex-start}
 }
 
+
+/* Etiqueta "ahora" de la cabecera */
+.hero .ahora-lab{display:inline-block;margin:10px 0 0;background:rgba(255,255,255,.16);border-radius:999px;padding:5px 12px;font-size:.88rem;font-weight:600}
+.hero-precio em{display:block;font-style:normal;font-size:.9rem;opacity:.85}
+
+/* Plan: mejor franja de cada aparato, alineado con el gráfico */
+.plan{margin-top:14px;border-top:1px dashed var(--line);padding-top:10px;display:grid;gap:6px}
+.plan-tit{margin:0 0 2px;font-weight:700;font-size:.92rem}
+.plan-fila{display:grid;grid-template-columns:repeat(24,1fr);align-items:center;cursor:pointer;border-radius:10px;padding:3px 0;outline:none;background:repeating-linear-gradient(90deg,transparent 0 calc(100%/24 - 1px),#f1f4f3 calc(100%/24 - 1px) calc(100%/24))}
+.plan-fila:hover,.plan-fila.on{background-color:#f0fdf4}
+.plan-barra{grid-row:1;height:30px;border-radius:9px;background:var(--bajo);display:grid;place-items:center;font-size:1rem;box-shadow:0 2px 6px rgba(34,197,94,.35)}
+.plan-txt{grid-row:1;font-size:.82rem;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.plan-txt.izq{text-align:right}
+.plan-txt b{font-weight:650}
+.plan-fila.on .plan-barra{background:#15803d}
+@media (max-width:640px){.plan-txt{font-size:.75rem;padding:0 5px}}

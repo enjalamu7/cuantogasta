@@ -14,6 +14,7 @@
     var det = g.querySelector('.det'), barras = g.querySelectorAll('.b');
     var elegir = function (b) {
       barras.forEach(function (x) { x.classList.toggle('sel', x === b); });
+      g.querySelectorAll('.plan-fila.on').forEach(function (x) { x.classList.remove('on'); });
       var h = +b.dataset.hora, dos = function (n) { return (n < 10 ? '0' : '') + n; };
       var esAhora = g.dataset.fecha === hoy && h === hora;
       det.querySelector('.det-h').textContent = dos(h) + ':00 – ' + dos((h + 1) % 24) + ':00' + (esAhora ? ' · ahora' : '');
@@ -26,6 +27,20 @@
       b.addEventListener('mouseenter', function () { elegir(b); });
       b.addEventListener('focus', function () { elegir(b); });
     });
+    // Filas del plan: resaltan su franja en el gráfico
+    g.querySelectorAll('.plan-fila').forEach(function (f) {
+      var ver = function () {
+        var ini = +f.dataset.ini, n = +f.dataset.n;
+        barras.forEach(function (x) { var h = +x.dataset.hora; x.classList.toggle('sel', h >= ini && h < ini + n); });
+        g.querySelectorAll('.plan-fila').forEach(function (x) { x.classList.toggle('on', x === f); });
+        det.querySelector('.det-h').textContent = f.dataset.nombre + ' · de ' + ini + ' a ' + ((ini + n) % 24) + ' h';
+        det.querySelector('.det-p').textContent = f.dataset.sin;
+        det.querySelector('.det-c').textContent = f.dataset.con;
+        var nn = det.querySelector('.det-n'); nn.className = 'det-n bajo'; nn.textContent = '🟢 Franja más barata';
+      };
+      f.addEventListener('click', ver); f.addEventListener('mouseenter', ver); f.addEventListener('focus', ver);
+    });
+
     // Deslizar el dedo o el ratón por el gráfico
     var svg = g.querySelector('svg');
     var porX = function (e) {
@@ -48,7 +63,8 @@
     hero.classList.add('nivel-' + nivel);
     hero.querySelector('.ahora-precio').textContent = celda.dataset.sin;
     hero.querySelector('.ahora-imp').textContent = celda.dataset.con + ' € con impuestos';
-    hero.querySelector('.ahora-lab').textContent = 'ahora (' + hora + '–' + ((hora + 1) % 24) + ' h) · ' + NIVEL[nivel];
+    hero.querySelector('.ahora-lab').textContent = '⏱️ Ahora mismo · de ' + hora + ' a ' + ((hora + 1) % 24) + ' h · ' + NIVEL[nivel];
+    var cm = hero.querySelector('.chip-media'); if (cm) cm.hidden = false;
   }
 
   // ---- Botones de precio
