@@ -341,3 +341,6 @@ footer p{margin:.4em 0}
 .teaser-frio .i{font-size:2rem}
 .teaser-frio small{display:block;color:var(--muted)}
 @media (max-width:640px){table.horas{font-size:.82rem}table.horas th{font-size:.68rem;letter-spacing:0}table.horas td,table.horas th{padding:7px 5px}}
+.hero-bat{background:linear-gradient(135deg,#064e3b,#059669 60%,#34d399)}
+.hero-bat::after{content:"🔋";opacity:.18}
+.bat-grande{background:linear-gradient(135deg,#064e3b,#059669)}

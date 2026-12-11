@@ -202,7 +202,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
     ld = ""
     for j in (jsonld if isinstance(jsonld, list) else [jsonld] if jsonld else []):
         ld += f'<script type="application/ld+json">{json.dumps(j, ensure_ascii=False)}</script>\n'
-    nav = [("/", "⚡", "Hoy"), ("/placas-solares/", "☀️", "Placas solares"), ("/aerotermia/", "❄️", "Aerotermia"), ("/pvpc-o-tarifa-fija/", "⚖️", "¿PVPC o fija?"), ("/cuanto-consume/", "🔌", "Aparatos"),
+    nav = [("/", "⚡", "Hoy"), ("/placas-solares/", "☀️", "Placas solares"), ("/aerotermia/", "❄️", "Aerotermia"), ("/bateria-sin-placas/", "🔋", "Baterías"), ("/pvpc-o-tarifa-fija/", "⚖️", "¿PVPC o fija?"), ("/cuanto-consume/", "🔌", "Aparatos"),
            ("/comparar/", "🆚", "Comparar"), ("/electrodomesticos-que-menos-gastan/", "🏆", "Los que menos gastan")]
     nav_html = "".join(f'<a href="{url(r)}"{" aria-current=page" if r == ruta else ""}><span>{i}</span>{t}</a>' for r, i, t in nav)
     doc = f"""<!DOCTYPE html>
@@ -220,7 +220,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <meta property="og:locale" content="es_ES">
 <meta name="theme-color" content="#0b1f1c">
 <link rel="icon" href="{url('/static/icono.svg')}" type="image/svg+xml">
-<link rel="stylesheet" href="{url('/static/estilo.css')}?v=21">
+<link rel="stylesheet" href="{url('/static/estilo.css')}?v=22">
 {ld}</head>
 <body>
 <header class="top"><div class="wrap top-in">
@@ -235,7 +235,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables.</p>
 <p><a href="{url('/precio-luz-manana/')}">Precio de mañana</a> · <a href="{url('/calculadora-consumo-electrico/')}">Calculadora</a> · <a href="{url('/precio-luz/')}">Histórico</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
 </div></footer>
-<script src="{url('/static/app.js')}?v=21" defer></script>
+<script src="{url('/static/app.js')}?v=22" defer></script>
 </body>
 </html>
 """
@@ -471,6 +471,7 @@ def generar_paginas(datos: dict):
     generar_aparatos(p_hoy, f_hoy, precio_ref)
     generar_ranking(precio_ref)
     generar_pvpc_fija(datos, precio_ref)
+    generar_bateria(datos)
     generar_comparativas(precio_ref)
     filas_sol = generar_solar()
     generar_calculadora(precio_ref)
@@ -1528,6 +1529,83 @@ def caja_aero_amazon() -> str:
     return ('<h2>🛒 Para gastar menos en calefacción</h2><div class="rejilla gadgets">' + "".join(
         f'<a class="gadget" href="{amazon(q)}" rel="sponsored nofollow noopener" target="_blank"><span class="i">{i}</span><strong>{t}</strong><small>{d}</small><em>Ver en Amazon →</em></a>'
         for i, t, d, q in items) + "</div>")
+
+
+# --------------------------------------------------------------------------- batería para cargar en horas baratas
+def bateria_dia(precios: list, perfil: list, cons_dia: float, cap: float, pot: float, ef: float = 0.9) -> float:
+    """Ahorro de un día (€/día sin impuestos): carga en las horas más baratas, descarga en las más caras de tu consumo."""
+    orden_caro = sorted(range(24), key=lambda h: -precios[h])
+    restante, ganado, usado = cap * ef, 0.0, 0.0
+    for h in orden_caro:
+        if restante <= 0:
+            break
+        e = min(cons_dia * perfil[h], pot, restante)
+        ganado += e * precios[h]
+        usado += e
+        restante -= e
+    carga = usado / ef
+    baratas = sorted(precios)
+    n, coste, falta = 0, 0.0, carga
+    while falta > 1e-9 and n < 24:
+        e = min(pot, falta)
+        coste += e * baratas[n]
+        falta -= e
+        n += 1
+    return ganado - coste
+
+
+def generar_bateria(datos: dict):
+    dias = [d for d in sorted(datos) if d <= dt.datetime.now(TZ).date().isoformat()][-30:]
+    serie = [[round(kwh(x), 5) for x in (datos[d][:24] + [datos[d][-1]] * (24 - len(datos[d][:24])))] for d in dias]
+    perfil = [x / sum(PERFIL_BASE) for x in PERFIL_BASE]
+    casos = [("🔋", "Estación portátil 2 kWh", 2, 1.0, 1000, "estacion energia portatil 2kwh lifepo4"),
+             ("🏠", "Batería doméstica 5 kWh", 5, 2.5, 3500, "bateria litio 5kwh lifepo4 casa"),
+             ("🏡", "Batería doméstica 10 kWh", 10, 5.0, 6000, "bateria litio 10kwh lifepo4")]
+    filas = []
+    for i, n, cap, pot, precio, q in casos:
+        ah = sum(bateria_dia(p, perfil, 3500 / 365, cap, pot) for p in serie) / len(serie) * 365 * IMP
+        filas.append((i, n, cap, pot, precio, q, ah))
+    datos_js = json.dumps({"dias": dias, "precios": serie, "perfil": perfil, "imp": IMP}, separators=(",", ":"))
+    tabla = "".join(f'<tr><td>{i} {n}</td><td>{eur(ah, 0)}</td><td>{eur(precio, 0)}</td><td><b>{"más de 30 años" if ah <= 0 or precio / ah > 30 else dec(precio / ah, 1) + " años"}</b></td></tr>'
+                    for i, n, cap, pot, precio, q, ah in filas)
+    mejor = max(filas, key=lambda f: f[6] / f[4])
+    faq = [
+        ("¿Compensa una batería sin placas solares?",
+         f"Con los precios reales del PVPC de los últimos {len(serie)} días y una casa que gasta 3.500 kWh al año, una batería que carga en las horas baratas y se descarga en las caras ahorra entre {eur(min(f[6] for f in filas), 0)} y {eur(max(f[6] for f in filas), 0)} al año, según su tamaño. Solo tiene sentido con PVPC o con una tarifa por horas, porque con precio fijo no hay diferencia que aprovechar."),
+        ("¿Qué ha cambiado en 2026?",
+         "El Real Decreto 1063/2026, publicado en el BOE a finales de noviembre, crea una modalidad de autoconsumo con baterías sin paneles solares. Consulta con tu comercializadora qué condiciones aplica."),
+        ("¿Qué no incluye el cálculo?",
+         "El desgaste de la batería, las subvenciones ni la potencia contratada. Una batería de litio LiFePO4 suele aguantar entre 3.000 y 6.000 ciclos."),
+    ]
+    cuerpo = f"""
+<section class="hero hero-bat"><p class="fecha">🔋 Nuevo · con precios reales de cada hora</p>
+<h1>¿Compensa una batería para cargar en las horas baratas?</h1>
+<p class="sub">Cargas cuando la luz está barata y la usas cuando está cara. Calculado con el PVPC real de los últimos {len(serie)} días.</p></section>
+<div class="card"><table class="horas"><thead><tr><th>Batería</th><th>Ahorro al año</th><th>Precio aprox.</th><th>Se paga en</th></tr></thead><tbody>{tabla}</tbody></table>
+<p class="nota">Casa de 3.500 kWh al año con PVPC. Una carga y descarga al día, 90 % de rendimiento. Precios orientativos.</p></div>
+<h2>🧮 Calcula la tuya</h2>
+<form class="card calc-bat" onsubmit="return false">
+<div class="campos">
+<label>🔌 Consumo al año (kWh)<input name="consumo" type="number" min="500" step="100" value="3500"></label>
+<label>🔋 Capacidad (kWh)<input name="cap" type="number" min="0.5" max="40" step="0.5" value="{mejor[2]}"></label>
+<label>⚡ Potencia (kW)<input name="pot" type="number" min="0.3" max="15" step="0.1" value="{mejor[3]}"></label>
+<label>🧾 Precio de la batería (€)<input name="precio" type="number" min="100" step="50" value="{mejor[4]}"></label>
+</div>
+<div class="sol-res bat-res"></div>
+<script id="datos-bat" type="application/json">{datos_js}</script>
+</form>
+<div class="card info"><span class="i">⚠️</span><p>Con tarifa de precio fijo una batería no ahorra nada si no tienes placas: todas las horas cuestan lo mismo. Mira antes si te compensa el <a href="{url('/pvpc-o-tarifa-fija/')}">PVPC o una tarifa fija</a>.</p></div>
+<h2>🛒 Baterías en Amazon</h2>
+<div class="lista-eco">{''.join(f'<div class="eco"><span class="i">{i}</span><div class="eco-txt"><small>{cap} kWh · {dec(pot, 1)} kW</small><strong>{n}</strong><span class="ahorro">💚 Ahorra ~{eur(ah, 0)}/año</span></div>{btn_amazon(q)}</div>' for i, n, cap, pot, precio, q, ah in filas)}</div>
+<div class="decide" style="margin-top:14px">
+<a class="card dec" href="{url('/placas-solares/')}"><span class="i">☀️</span><b>Mapa Solar</b><small>Placas en tu pueblo</small></a>
+<a class="card dec" href="{url('/aerotermia/')}"><span class="i">❄️</span><b>Aerotermia</b><small>Con el clima de tu pueblo</small></a>
+</div>
+{faq_html(faq)}
+"""
+    pagina("/bateria-sin-placas/", f"¿Compensa una batería sin placas solares? Calculadora con precios reales del PVPC | {NOMBRE}",
+           f"Cuánto ahorra una batería que carga en las horas baratas y descarga en las caras, con los precios reales del PVPC de los últimos {len(serie)} días.",
+           cuerpo, faq_ld(faq))
 
 
 if __name__ == "__main__":

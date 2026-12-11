@@ -473,4 +473,25 @@
     };
     f.addEventListener('input', calc); f.addEventListener('change', calc); calc();
   });
+
+  // ---- Batería: carga en horas baratas, descarga en las caras (mismo modelo que generar.py)
+  document.querySelectorAll('form.calc-bat').forEach(function (f) {
+    var B = JSON.parse(f.querySelector('#datos-bat').textContent), out = f.querySelector('.bat-res');
+    var dia = function (pr, cons, cap, pot) {
+      var orden = pr.map(function (p, h) { return h; }).sort(function (a, b) { return pr[b] - pr[a]; });
+      var rest = cap * 0.9, gan = 0, uso = 0;
+      for (var k = 0; k < 24 && rest > 0; k++) { var h = orden[k], e = Math.min(cons * B.perfil[h], pot, rest); gan += e * pr[h]; uso += e; rest -= e; }
+      var baratas = pr.slice().sort(function (a, b) { return a - b; }), falta = uso / 0.9, coste = 0, n = 0;
+      while (falta > 1e-9 && n < 24) { var e2 = Math.min(pot, falta); coste += e2 * baratas[n]; falta -= e2; n++; }
+      return gan - coste;
+    };
+    var calc = function () {
+      var cons = num(f, 'consumo') / 365, cap = num(f, 'cap'), pot = num(f, 'pot'), s = 0;
+      B.precios.forEach(function (p) { s += dia(p, cons, cap, pot); });
+      var ah = s / B.precios.length * 365 * B.imp, anos = ah > 0 ? num(f, 'precio') / ah : 99;
+      out.innerHTML = '<div class="sol-grande bat-grande"><span>Ahorras</span><strong>' + eur0(ah) + ' al año</strong><small>' + (anos <= 30 ? 'se paga en ' + unDec(anos) + ' años' : 'tarda más de 30 años en pagarse') + '</small></div>' +
+        '<p class="nota">Media de los últimos ' + B.precios.length + ' días con el PVPC real (' + B.dias[0] + ' a ' + B.dias[B.dias.length - 1] + ').</p>';
+    };
+    f.addEventListener('input', calc); calc();
+  });
 })();
