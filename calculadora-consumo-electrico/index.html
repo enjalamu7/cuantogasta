@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Calculadora de consumo eléctrico: cuánto cuesta cada aparato | CuántoGasta</title>
+<meta name="description" content="Calcula gratis lo que cuesta un electrodoméstico por hora, día, mes y año con el precio de la luz de hoy o el de tu tarifa.">
+<link rel="canonical" href="https://enjalamu7.github.io/cuantogasta/calculadora-consumo-electrico/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Calculadora de consumo eléctrico: cuánto cuesta cada aparato | CuántoGasta">
+<meta property="og:description" content="Calcula gratis lo que cuesta un electrodoméstico por hora, día, mes y año con el precio de la luz de hoy o el de tu tarifa.">
+<meta property="og:url" content="https://enjalamu7.github.io/cuantogasta/calculadora-consumo-electrico/">
+<meta property="og:locale" content="es_ES">
+<meta name="theme-color" content="#0f766e">
+<link rel="icon" href="/cuantogasta/static/icono.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/cuantogasta/static/estilo.css?v=3">
+</head>
+<body>
+<header class="top"><div class="wrap">
+<a class="logo" href="/cuantogasta/"><span class="rayo">⚡</span>CuántoGasta</a>
+<nav><a href="/cuantogasta/">Precio hoy</a><a href="/cuantogasta/precio-luz-manana/">Mañana</a><a href="/cuantogasta/cuanto-consume/">Aparatos</a><a href="/cuantogasta/que-calefaccion-gasta-menos/">Calefacción</a><a href="/cuantogasta/calculadora-consumo-electrico/" aria-current=page>Calculadora</a></nav>
+</div></header>
+<main class="wrap">
+
+<section class="hero"><h1>Calculadora de consumo eléctrico</h1>
+<p class="lead">Calcula cuánto te cuesta cualquier aparato por hora, al día, al mes y al año. Solo necesitas la potencia (en vatios, viene en la etiqueta) y las horas que lo usas.</p></section>
+<form class="calc" data-modo="hora" onsubmit="return false">
+<div class="campos">
+<label>Aparato (opcional)<select name="preset"><option value="">— Elige uno o escribe la potencia —</option><option value="2000">calefactor eléctrico (2000 W)</option><option value="1500">radiador de aceite (1500 W)</option><option value="1200">emisor térmico (1200 W)</option><option value="1200">estufa halógena (1200 W)</option><option value="900">aire acondicionado con bomba de calor (900 W)</option><option value="100">manta eléctrica (100 W)</option><option value="60">calientacamas (60 W)</option><option value="250">deshumidificador (250 W)</option><option value="2200">horno eléctrico (2200 W)</option><option value="1500">freidora de aire (1500 W)</option><option value="1800">vitrocerámica (1800 W)</option><option value="900">microondas (900 W)</option><option value="900">aire acondicionado (frío) (900 W)</option><option value="50">ventilador (50 W)</option><option value="1500">termo eléctrico (1500 W)</option><option value="100">televisión (100 W)</option><option value="150">ordenador de sobremesa (150 W)</option><option value="450">PC gaming (450 W)</option><option value="200">consola (PS5 / Xbox) (200 W)</option><option value="2000">secador de pelo (2000 W)</option><option value="2200">plancha (2200 W)</option><option value="700">aspiradora (700 W)</option></select></label>
+<label>Potencia (W)<input name="w" type="number" min="1" value="1000"></label>
+<label>% del tiempo funcionando<input name="factor" type="number" min="1" max="100" value="100"></label>
+<label>Horas al día<input name="horas" type="number" min="0" step="0.25" value="3"></label>
+<label>Precio €/kWh<input name="precio" type="number" min="0" step="0.001" value="0.3146"></label>
+</div>
+<div class="preset"><button type="button" data-precio="0.315">PVPC hoy</button><button type="button" data-precio="0.178">Tarifa fija típica</button></div>
+<output class="res"></output>
+</form>
+<h2>Cómo se calcula</h2>
+<p><strong>Coste = potencia (kW) × horas × precio del kWh.</strong> Un aparato de 2.000 W encendido una hora consume 2 kWh. Si el kWh te cuesta 0,315 €, esa hora te cuesta 0,63 €.</p>
+<p>Los aparatos con termostato (radiadores, hornos, neveras) no funcionan a tope todo el tiempo: por eso puedes indicar el porcentaje del tiempo que funcionan de verdad. Si no lo sabes, un 60 % es una buena estimación para un radiador con termostato.</p>
+<p>¿De dónde sale el precio? El precio por defecto es la media de hoy de la tarifa regulada (PVPC) con impuestos. Si tienes una tarifa de mercado libre, mira en tu factura el precio del «término de energía» y súmale aproximadamente un 27 % de impuestos.</p>
+<aside class="amz"><p>¿No sabes cuánto gasta de verdad tu aparato? Un medidor de consumo de enchufe (unos 10-15 €) te dice los vatios y los kWh reales.</p><a class="btn" href="https://www.amazon.es/s?k=medidor+consumo+electrico+enchufe&tag=mamimami-21" rel="sponsored nofollow noopener" target="_blank">Ver modelos en Amazon →</a><small>Enlace de afiliado</small></aside>
+
+</main>
+<footer><div class="wrap">
+<p><strong>CuántoGasta</strong> calcula lo que cuesta encender cada aparato con el precio real de la luz en España. Precios del PVPC 2.0TD publicados por <a href="https://www.ree.es/es/apidatos" rel="noopener">Red Eléctrica</a>, actualizados a diario de forma automática. Los costes son estimaciones orientativas.</p>
+<p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables. Algunos enlaces de esta web son de afiliado: a ti no te cuestan nada más.</p>
+<p><a href="/cuantogasta/precio-luz/">Histórico de precios</a> · <a href="/cuantogasta/aviso-legal/">Aviso legal y privacidad</a></p>
+</div></footer>
+<script src="/cuantogasta/static/app.js?v=3" defer></script>
+</body>
+</html>

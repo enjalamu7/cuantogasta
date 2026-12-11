@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://enjalamu7.github.io/cuantogasta/sitemap.xml
