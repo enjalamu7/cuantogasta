@@ -200,9 +200,10 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
     ld = ""
     for j in (jsonld if isinstance(jsonld, list) else [jsonld] if jsonld else []):
         ld += f'<script type="application/ld+json">{json.dumps(j, ensure_ascii=False)}</script>\n'
-    nav = [("/", "⚡", "Hoy"), ("/precio-luz-manana/", "📅", "Mañana"), ("/cuanto-consume/", "🔌", "Aparatos"),
+    nav = [("/", "⚡", "Hoy"), ("/pvpc-o-tarifa-fija/", "⚖️", "¿PVPC o fija?"), ("/cuanto-consume/", "🔌", "Aparatos"),
+           ("/comparar/", "🆚", "Comparar"),
            ("/electrodomesticos-que-menos-gastan/", "🏆", "Los que menos gastan"),
-           ("/que-calefaccion-gasta-menos/", "🔥", "Calefacción"), ("/calculadora-consumo-electrico/", "🧮", "Calculadora")]
+           ("/que-calefaccion-gasta-menos/", "🔥", "Calefacción")]
     nav_html = "".join(f'<a href="{url(r)}"{" aria-current=page" if r == ruta else ""}><span>{i}</span>{t}</a>' for r, i, t in nav)
     doc = f"""<!DOCTYPE html>
 <html lang="es">
@@ -219,7 +220,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <meta property="og:locale" content="es_ES">
 <meta name="theme-color" content="#0b1f1c">
 <link rel="icon" href="{url('/static/icono.svg')}" type="image/svg+xml">
-<link rel="stylesheet" href="{url('/static/estilo.css')}?v=17">
+<link rel="stylesheet" href="{url('/static/estilo.css')}?v=18">
 {ld}</head>
 <body>
 <header class="top"><div class="wrap top-in">
@@ -232,9 +233,9 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <footer><div class="wrap">
 <p>⚡ <strong>{NOMBRE}</strong> · Precios oficiales de <a href="https://www.ree.es/es/apidatos" rel="noopener">Red Eléctrica</a>, actualizados solos cada día. Costes orientativos.</p>
 <p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables.</p>
-<p><a href="{url('/precio-luz/')}">Histórico</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
+<p><a href="{url('/precio-luz-manana/')}">Precio de mañana</a> · <a href="{url('/calculadora-consumo-electrico/')}">Calculadora</a> · <a href="{url('/precio-luz/')}">Histórico</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
 </div></footer>
-<script src="{url('/static/app.js')}?v=17" defer></script>
+<script src="{url('/static/app.js')}?v=18" defer></script>
 </body>
 </html>
 """
@@ -380,6 +381,13 @@ def pagina_dia(ruta: str, fecha: str, precios: list, titulo: str, h1: str, extra
 </div>
 </section>
 {grafico(precios, fecha)}
+<h2>🎯 Decide y ahorra</h2>
+<div class="decide">
+<a class="card dec" href="{url('/pvpc-o-tarifa-fija/')}"><span class="i">⚖️</span><b>¿PVPC o tarifa fija?</b><small>Con precios reales del último mes</small></a>
+<a class="card dec" href="{url('/que-calefaccion-gasta-menos/')}"><span class="i">🔥</span><b>¿Qué calefacción gasta menos?</b><small>Pon tus metros y compara</small></a>
+<a class="card dec" href="{url('/comparar/')}"><span class="i">🆚</span><b>¿Radiador o calefactor?</b><small>Comparativas cara a cara</small></a>
+<a class="card dec" href="{url('/electrodomesticos-que-menos-gastan/')}"><span class="i">🏆</span><b>Los que menos gastan</b><small>Qué comprar para ahorrar</small></a>
+</div>
 <h2>💶 Lo que cuesta encender…</h2>
 <div class="rejilla">{''.join(tile_aparato(next(a for a in APARATOS if a['slug'] == s), pm) for s in destacados)}</div>
 <p class="mas"><a href="{url('/cuanto-consume/')}">Ver los {len(APARATOS)} aparatos →</a></p>
@@ -446,6 +454,8 @@ def generar_paginas(datos: dict):
 
     generar_aparatos(p_hoy, f_hoy, precio_ref)
     generar_ranking(precio_ref)
+    generar_pvpc_fija(datos, precio_ref)
+    generar_comparativas(precio_ref)
     generar_calculadora(precio_ref)
     generar_calefaccion(precio_ref)
     generar_legal()
@@ -649,6 +659,143 @@ def generar_legal():
 <p>Esta web no usa cookies propias ni recoge datos personales. Los cálculos se hacen en tu navegador. Amazon puede usar sus propias cookies si sigues un enlace.</p>
 </div>"""
     pagina("/aviso-legal/", f"Aviso legal y privacidad | {NOMBRE}", f"Aviso legal, fuente de los datos y privacidad de {NOMBRE}.", cuerpo)
+
+
+# --------------------------------------------------------------------------- ¿PVPC o tarifa fija?
+# Reparto típico del consumo de un hogar a lo largo del día (se normaliza a 1).
+PERFIL_BASE = [3.5, 3.0, 2.7, 2.6, 2.6, 2.7, 3.0, 3.8, 4.2, 4.2, 4.1, 4.1,
+               4.2, 4.5, 4.5, 4.0, 3.8, 4.0, 4.6, 5.3, 5.8, 6.0, 5.5, 4.5]
+
+
+def generar_pvpc_fija(datos: dict, precio_ref: float):
+    dias = sorted(datos)[-31:]
+    hoy = dt.datetime.now(TZ).date().isoformat()
+    dias = [d for d in dias if d <= hoy][-30:]
+    serie = []
+    for d in dias:
+        p = datos[d][:24] + [datos[d][-1]] * (24 - len(datos[d][:24]))  # días de cambio de hora
+        serie.append([round(kwh(x), 5) for x in p])
+    perfil = [x / sum(PERFIL_BASE) for x in PERFIL_BASE]
+    media_pond = sum(sum(w * p for w, p in zip(perfil, dia)) for dia in serie) / len(serie)
+    kwh_mes = 250
+    c_pvpc, c_fija = kwh_mes * media_pond * IMP, kwh_mes * TARIFA_FIJA * IMP
+    gana = "PVPC" if c_pvpc < c_fija else "tarifa fija"
+    datos_js = json.dumps({"dias": dias, "precios": serie, "perfil": perfil, "imp": IMP}, separators=(",", ":"))
+    faq = [
+        ("¿Qué es mejor, PVPC o tarifa fija?", f"Depende del precio de tu tarifa fija y de a qué horas consumes. Con los precios reales de los últimos {len(serie)} días y un consumo típico de {kwh_mes} kWh al mes, el PVPC habría costado unos {eur(c_pvpc)} de energía y una tarifa fija de {dec(TARIFA_FIJA, 3)} €/kWh unos {eur(c_fija)}."),
+        ("¿Qué incluye el cálculo?", "Solo el término de energía con impuesto eléctrico e IVA. El término de potencia y el alquiler del contador se pagan igual en las dos opciones, así que no cambian la comparación."),
+        ("¿Dónde veo mi precio fijo?", "En tu factura, en el apartado «término de energía» o «precio del kWh». Si tiene varios periodos (punta, llano, valle), usa una media."),
+        ("¿Puedo cambiarme al PVPC?", "Sí. El PVPC solo lo ofrecen las comercializadoras de referencia y es necesario para pedir el bono social. Para comparar todas las ofertas del mercado, el comparador oficial de la CNMC es gratuito."),
+    ]
+    cuerpo = f"""
+<section class="hero"><h1>⚖️ ¿PVPC o tarifa fija?</h1>
+<p class="sub">Calculado con los precios <b>reales</b> de cada hora de los últimos {len(serie)} días y tu forma de consumir.</p></section>
+<form class="card calc-pf" onsubmit="return false">
+<div class="campos">
+<label>🔌 kWh al mes<input name="kwh" type="number" min="10" value="{kwh_mes}"></label>
+<label>💶 Tu precio fijo €/kWh<input name="fijo" type="number" min="0" step="0.001" value="{TARIFA_FIJA:.3f}"></label>
+<label>🏠 ¿Cuándo gastas más?<select name="perfil"><option value="normal">Como la mayoría</option><option value="tarde">Por la tarde-noche</option><option value="dia">De día (teletrabajo)</option><option value="noche">De madrugada (programo todo)</option></select></label>
+<label>⏳ Lo que pasas a horas baratas<select name="mueve"><option value="0">Nada</option><option value="0.15">Un poco (15 %)</option><option value="0.3">Bastante (30 %)</option></select></label>
+</div>
+<p class="nota">El precio fijo sin impuestos viene en tu factura («término de energía»). Si no lo sabes, 0,14 € es lo típico hoy.</p>
+<div class="veredicto"></div>
+<div class="pf-graf"></div>
+</form>
+<script id="datos-pf" type="application/json">{datos_js}</script>
+<h2>🧠 Lo que conviene saber</h2>
+<div class="rejilla claves">
+<div class="card clave"><span class="i">📉</span><b>El PVPC sube y baja</b><small>En invierno y en olas de frío suele ser más caro; en primavera, mucho más barato.</small></div>
+<div class="card clave"><span class="i">🔒</span><b>La fija da tranquilidad</b><small>Pagas lo mismo a cualquier hora, pero suele llevar permanencia o revisiones de precio.</small></div>
+<div class="card clave"><span class="i">⏰</span><b>Mover consumo ayuda</b><small>Con el PVPC, poner lavadora, termo o coche en horas baratas abarata todo el mes.</small></div>
+</div>
+<div class="card info"><span class="i">🏛️</span><p>¿Quieres comparar todas las ofertas del mercado? El comparador oficial de la CNMC es gratuito y neutral.</p><a class="amz-btn" href="https://comparador.cnmc.gob.es/" rel="noopener" target="_blank">Comparador CNMC</a></div>
+<div class="card info"><span class="i">⏱️</span><p>Con el PVPC, un enchufe programable pone el termo o la lavadora en la hora barata sin que te acuerdes.</p>{btn_amazon("enchufe inteligente programable consumo")}</div>
+{faq_html(faq)}
+"""
+    pagina("/pvpc-o-tarifa-fija/", f"¿PVPC o tarifa fija? Calcula cuál te sale más barato con precios reales | {NOMBRE}",
+           f"Compara el PVPC con tu tarifa fija usando los precios reales de cada hora de los últimos {len(serie)} días. Este mes ganaría la {gana} con un consumo típico.",
+           cuerpo, faq_ld(faq))
+
+
+# --------------------------------------------------------------------------- comparativas
+PARES = [
+    ("radiador-de-aceite", "calefactor"), ("emisor-termico", "radiador-de-aceite"), ("bomba-de-calor", "radiador-de-aceite"),
+    ("bomba-de-calor", "calefactor"), ("manta-electrica", "calefactor"), ("estufa-halogena", "radiador-de-aceite"),
+    ("emisor-termico", "bomba-de-calor"), ("freidora-de-aire", "horno"), ("microondas", "horno"),
+    ("aire-acondicionado", "ventilador"), ("ordenador", "pc-gaming"), ("deshumidificador", "calefactor"),
+]
+
+NOTAS_PAR = {
+    ("radiador-de-aceite", "calefactor"): "Por cada kWh dan el mismo calor. El radiador gasta menos porque su termostato lo apaga a ratos y conserva el calor; el calefactor calienta más rápido.",
+    ("emisor-termico", "radiador-de-aceite"): "Los dos son resistencias: misma energía, mismo calor. El emisor gana si lo programas bien; el radiador es más barato de comprar.",
+    ("bomba-de-calor", "radiador-de-aceite"): "La bomba de calor da 3-4 kWh de calor por cada kWh de luz. Para calentar la misma habitación cuesta alrededor de un tercio.",
+    ("bomba-de-calor", "calefactor"): "El calefactor da 1 kWh de calor por kWh; la bomba de calor, 3 o 4. Para horas largas, la bomba de calor gana con diferencia.",
+    ("manta-electrica", "calefactor"): "La manta calienta a la persona, no la habitación: gasta 20 veces menos. Para el sofá o la cama es lo más barato.",
+    ("estufa-halogena", "radiador-de-aceite"): "La halógena calienta a quien tiene delante y no tiene termostato. Para una habitación entera, el radiador sale más a cuenta.",
+    ("emisor-termico", "bomba-de-calor"): "El emisor es fácil de instalar, pero la bomba de calor produce tres veces más calor por kWh.",
+    ("freidora-de-aire", "horno"): "La freidora de aire calienta mucho menos espacio, así que para raciones pequeñas gasta bastante menos que el horno.",
+    ("microondas", "horno"): "Para calentar o cocinar raciones pequeñas, el microondas gasta una fracción de lo que gasta el horno.",
+    ("aire-acondicionado", "ventilador"): "El ventilador no enfría el aire, pero gasta unas 15-20 veces menos. Combinados (aire a 26 ºC + ventilador) se ahorra mucho.",
+    ("ordenador", "pc-gaming"): "Un PC gaming jugando gasta 2-3 veces más que uno de oficina. En reposo la diferencia es mucho menor.",
+    ("deshumidificador", "calefactor"): "Quitar humedad hace que la casa se sienta más cálida con menos grados, y el deshumidificador gasta mucho menos que un calefactor.",
+}
+
+
+def ap(slug: str) -> dict:
+    return next(a for a in APARATOS if a["slug"] == slug)
+
+
+def generar_comparativas(precio_ref: float):
+    enlaces = []
+    for sa, sb in PARES:
+        a, b = ap(sa), ap(sb)
+        ca, la = coste_unidad(a, precio_ref)
+        cb, lb = coste_unidad(b, precio_ref)
+        ma, mb = coste_mes(a, precio_ref), coste_mes(b, precio_ref)
+        # Si se miden igual (por hora, por uso...), se compara con el mismo uso; si no, con el uso típico de cada uno
+        if la == lb:
+            ma, mb = ca * a.get("horas", 1) * 30, cb * a.get("horas", 1) * 30
+        barato, caro = (a, b) if ma <= mb else (b, a)
+        mbar, mcar = min(ma, mb), max(ma, mb)
+        pct = (1 - mbar / mcar) * 100 if mcar else 0
+        ruta = f"/comparar/{sa}-o-{sb}/"
+        titulo_corto = f"¿{cap(a['nombre'])} o {b['nombre']}?"
+        enlaces.append(f'<a class="tile comp" href="{url(ruta)}"><span class="i">{ico(sa)} <small>vs</small> {ico(sb)}</span>'
+                       f'<span class="n">{titulo_corto}</span><small>Gana: {barato["nombre"]}</small></a>')
+
+        uso_mismo = f"usando los dos {uso_tipico(a)}"
+
+        def col(x, c, lab, m):
+            gana = x is barato
+            return (f'<div class="card lado{" gana" if gana else ""}">{"<span class=corona>🏆 Gasta menos</span>" if gana else ""}'
+                    f'<span class="i-grande sm">{ico(x["slug"])}</span><h3>{cap(x["nombre"])}</h3>'
+                    f'<div class="cifra"><small>Por {lab.replace("hora de uso", "hora")}</small><strong>{eur(c, 3)}</strong></div>'
+                    f'<div class="cifra"><small>Al mes</small><strong>{eur(m)}</strong></div>'
+                    f'<small class="uso">{uso_mismo if la == lb else uso_tipico(x)}</small>'
+                    f'{btn_amazon(ECO[x["slug"]]["q"], "Ver modelos en Amazon")}</div>')
+        faq = [(f"¿Qué gasta menos, {a['nombre']} o {b['nombre']}?",
+                f"Con un uso típico y el precio de la luz de hoy, {barato['nombre']} gasta unos {eur(mbar)} al mes y {caro['nombre']} unos {eur(mcar)}: un {pct:.0f} % menos."),
+               (f"¿Merece la pena cambiar de {caro['nombre']} a {barato['nombre']}?",
+                f"Ahorrarías unos {eur(mcar - mbar)} al mes con el mismo uso. {NOTAS_PAR.get((sa, sb), '')}")]
+        cuerpo = f"""
+<p class="miga"><a href="{url('/comparar/')}">Comparativas</a></p>
+<section class="hero"><h1>{titulo_corto} ¿Cuál gasta menos?</h1>
+<p class="sub">Con el precio de la luz de hoy ({dec(precio_ref, 3)} €/kWh con impuestos).</p></section>
+<div class="versus">{col(a, ca, la, ma)}<span class="vs">VS</span>{col(b, cb, lb, mb)}</div>
+<div class="card veredicto-fijo"><span class="i">💡</span><div><b>{cap(barato['nombre'])} gasta un {pct:.0f} % menos</b> (~{eur(mcar - mbar)} al mes).<br><small>{NOTAS_PAR.get((sa, sb), '')}</small></div></div>
+{tarjeta_eco(barato, precio_ref, grande=True)}
+{bloque_gadgets(4)}
+{faq_html(faq)}
+<h2>Más comparativas</h2>
+<div class="rejilla">{''.join(f'<a class="tile" href="{url(f"/comparar/{x}-o-{y}/")}"><span class="i">{ico(x)}{ico(y)}</span><span class="n">¿{cap(ap(x)["nombre"])} o {ap(y)["nombre"]}?</span></a>' for x, y in PARES if (x, y) != (sa, sb))}</div>
+"""
+        pagina(ruta, f"{titulo_corto} Cuál gasta menos luz (comparativa con el precio de hoy) | {NOMBRE}",
+               f"{cap(a['nombre'])} o {b['nombre']}: {barato['nombre']} gasta un {pct:.0f} % menos ({eur(mbar)} frente a {eur(mcar)} al mes con la luz de hoy).",
+               cuerpo, faq_ld(faq))
+    pagina("/comparar/", f"Comparativas: qué aparato gasta menos luz | {NOMBRE}",
+           "Radiador o calefactor, bomba de calor o radiador, freidora de aire u horno: cuál gasta menos con el precio de la luz de hoy.",
+           f"<section class='hero'><h1>🆚 ¿Cuál gasta menos?</h1><p class='sub'>Cara a cara, con el precio de la luz de hoy.</p></section><div class='rejilla'>{''.join(enlaces)}</div>{bloque_gadgets(8)}")
+
 
 
 if __name__ == "__main__":

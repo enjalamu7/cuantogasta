@@ -114,4 +114,47 @@
     };
     f.addEventListener('input', calc); calc();
   });
+
+  // ---- ¿PVPC o tarifa fija? (precios reales de los últimos días)
+  document.querySelectorAll('form.calc-pf').forEach(function (f) {
+    var D = JSON.parse(document.getElementById('datos-pf').textContent);
+    var ver = f.querySelector('.veredicto'), graf = f.querySelector('.pf-graf');
+    var pesos = function (tipo) {
+      var w = D.perfil.map(function (x, h) {
+        var k = 1;
+        if (tipo === 'tarde' && h >= 17) k = 1.5;
+        if (tipo === 'dia' && h >= 9 && h <= 17) k = 1.5;
+        if (tipo === 'noche' && h <= 7) k = 2.2;
+        return x * k;
+      });
+      var s = w.reduce(function (a, b) { return a + b; }, 0);
+      return w.map(function (x) { return x / s; });
+    };
+    var calc = function () {
+      var kwh = num(f, 'kwh'), fijo = num(f, 'fijo'), m = parseFloat(f.elements.mueve.value), w = pesos(f.elements.perfil.value);
+      var porDia = D.precios.map(function (p) {
+        var normal = p.reduce(function (a, x, h) { return a + x * w[h]; }, 0);
+        var baratas = p.slice().sort(function (a, b) { return a - b; }).slice(0, 4);
+        var barato = baratas.reduce(function (a, b) { return a + b; }, 0) / baratas.length;
+        return ((1 - m) * normal + m * barato) * D.imp;
+      });
+      var media = porDia.reduce(function (a, b) { return a + b; }, 0) / porDia.length;
+      var cP = kwh * media, cF = kwh * fijo * D.imp, dif = Math.abs(cP - cF);
+      var gana = cP < cF ? 'el PVPC' : 'la tarifa fija';
+      ver.innerHTML = '<div class="pf-res"><div' + (cP < cF ? ' class="gana"' : '') + '><span>PVPC</span><strong>' + fmt(cP) + '</strong><small>al mes</small></div>' +
+        '<div' + (cF <= cP ? ' class="gana"' : '') + '><span>Tarifa fija</span><strong>' + fmt(cF) + '</strong><small>al mes</small></div></div>' +
+        '<p class="pf-txt">🏆 En los últimos ' + porDia.length + ' días te habría salido más barato <b>' + gana + '</b>: ' + fmt(dif) + ' al mes (~' + fmt(dif * 12) + ' al año).' +
+        (dif < 2 ? ' La diferencia es pequeña: elige lo que te dé más tranquilidad.' : '') + '</p>';
+      var max = Math.max.apply(null, porDia.concat([fijo * D.imp])) * 1.1, n = porDia.length, an = 300 / n;
+      var barras = porDia.map(function (v, i) {
+        var h = v / max * 100;
+        return '<rect x="' + (i * an + 0.6) + '" y="' + (100 - h) + '" width="' + (an - 1.2) + '" height="' + h + '" rx="1.2" fill="' + (v < fijo * D.imp ? '#22c55e' : '#ef4444') + '" opacity=".75"><title>' + D.dias[i] + ': ' + v.toFixed(3).replace('.', ',') + ' €/kWh</title></rect>';
+      }).join('');
+      var yF = 100 - fijo * D.imp / max * 100;
+      graf.innerHTML = '<p class="plan-tit">Precio real que habrías pagado cada día <small>vs. tu tarifa fija (línea)</small></p>' +
+        '<svg viewBox="0 0 300 100" preserveAspectRatio="none">' + barras + '<line x1="0" x2="300" y1="' + yF + '" y2="' + yF + '" stroke="#0f1a18" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/></svg>' +
+        '<div class="leyenda"><span class="ley bajo"></span>Día más barato que tu fija<span class="ley alto"></span>Día más caro</div>';
+    };
+    f.addEventListener('input', calc); f.addEventListener('change', calc); calc();
+  });
 })();
