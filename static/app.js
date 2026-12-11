@@ -220,4 +220,211 @@
     };
     f.addEventListener('input', calc); f.addEventListener('change', calc); calc();
   });
+
+  // ---- Mapa vivo: un punto por municipio, color = sol (kWh/kWp al año)
+  var RAMPA = [[13, 8, 135], [126, 3, 168], [204, 71, 120], [248, 149, 64], [240, 249, 33]];
+  var colorSol = function (k) {
+    var t = Math.max(0, Math.min(1, (k - 1150) / 650)) * (RAMPA.length - 1), i = Math.min(RAMPA.length - 2, Math.floor(t)), f = t - i;
+    var a = RAMPA[i], b = RAMPA[i + 1];
+    return 'rgb(' + Math.round(a[0] + (b[0] - a[0]) * f) + ',' + Math.round(a[1] + (b[1] - a[1]) * f) + ',' + Math.round(a[2] + (b[2] - a[2]) * f) + ')';
+  };
+  var norm = function (s) { return s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); };
+  var cacheMapa = {};
+  var cargarMapa = function (src) {
+    if (!cacheMapa[src]) cacheMapa[src] = fetch(src).then(function (r) { return r.json(); });
+    return cacheMapa[src];
+  };
+
+  var iniciarMapa = function (box) {
+    var mini = box.classList.contains('mv-mini');
+    var lienzo = box.querySelector('.mv-lienzo'), cv = box.querySelector('canvas'), ctx = cv.getContext('2d');
+    var tip = box.querySelector('.mv-tip'), carga = box.querySelector('.mv-carga');
+    var W = 800, H = 760, D = null, provs = [], fijo = null, pulso = 0, intro = 0;
+    var vista = { s: 1, x: 0, y: 0 }, base = 1, dpr = 1;
+
+    var medir = function () {
+      dpr = window.devicePixelRatio || 1;
+      var w = lienzo.clientWidth, h = lienzo.clientHeight;
+      cv.width = w * dpr; cv.height = h * dpr; cv.style.width = w + 'px'; cv.style.height = h + 'px';
+      base = Math.min(w / W, h / H);
+    };
+    var aPantalla = function (x, y) {
+      var w = lienzo.clientWidth, h = lienzo.clientHeight, k = base * vista.s;
+      return [w / 2 + (x - W / 2 - vista.x) * k, h / 2 + (y - H / 2 - vista.y) * k];
+    };
+    var aMapa = function (px, py) {
+      var w = lienzo.clientWidth, h = lienzo.clientHeight, k = base * vista.s;
+      return [(px - w / 2) / k + W / 2 + vista.x, (py - h / 2) / k + H / 2 + vista.y];
+    };
+    var limitar = function () {
+      vista.s = Math.max(1, Math.min(24, vista.s));
+      var mx = W / 2 * (1 - 1 / vista.s) + 40, my = H / 2 * (1 - 1 / vista.s) + 40;
+      vista.x = Math.max(-mx, Math.min(mx, vista.x)); vista.y = Math.max(-my, Math.min(my, vista.y));
+    };
+
+    var dibujar = function () {
+      if (!D) return;
+      var w = lienzo.clientWidth, h = lienzo.clientHeight, k = base * vista.s;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+      ctx.save();
+      ctx.translate(w / 2, h / 2); ctx.scale(k, k); ctx.translate(-W / 2 - vista.x, -H / 2 - vista.y);
+      ctx.fillStyle = 'rgba(255,255,255,.035)'; ctx.strokeStyle = 'rgba(255,255,255,.16)'; ctx.lineWidth = 1 / k;
+      provs.forEach(function (p) { ctx.fill(p); ctx.stroke(p); });
+      ctx.setLineDash([4 / k, 4 / k]); ctx.strokeRect(8, 605, 310, 148); ctx.setLineDash([]);
+      var n = D.p.length, lim = intro < 1 ? Math.floor(n * intro) : n;
+      var r0 = (mini ? 1.5 : 1.9) / Math.sqrt(vista.s) * (vista.s > 3 ? 1.6 : 1);
+      for (var i = 0; i < lim; i++) {
+        var q = D.p[i], r = r0 * (1 + Math.min(2.2, Math.log10(Math.max(q[5], 100)) - 2) * 0.45);
+        ctx.fillStyle = colorSol(q[4]);
+        ctx.globalAlpha = 0.9;
+        ctx.beginPath(); ctx.arc(q[2], q[3], r, 0, 6.283); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      if (fijo) {
+        var rr = (6 + 5 * Math.sin(pulso)) / k + 3 / k;
+        ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.5 / k;
+        ctx.beginPath(); ctx.arc(fijo[2], fijo[3], rr, 0, 6.283); ctx.stroke();
+      }
+      ctx.restore();
+    };
+    var animar = function () {
+      if (intro < 1) intro = Math.min(1, intro + 0.035);
+      if (fijo) pulso += 0.12;
+      dibujar();
+      if (intro < 1 || fijo) requestAnimationFrame(animar);
+    };
+
+    var anos = function (q) {
+      var dsEl = document.getElementById('datos-sol');
+      if (!dsEl || !S) return null;
+      var pv = S.p[q[1]]; if (!pv) return null;
+      var p = { lat: pv.lat, m: pv.m.map(function (v) { return v * q[4] / pv.a; }) };
+      var kwp = Math.max(1.5, Math.min(10, Math.round(3500 / q[4] * 2) / 2));
+      return simular(S, p, 3500, kwp, 0.18, 0.06, 1300).anos;
+    };
+    var ficha = function (q, px, py) {
+      var a = anos(q), prov = S && S.p[q[1]] ? S.p[q[1]].n : '';
+      tip.innerHTML = '<b>' + q[0] + '</b><small>' + prov + (q[5] ? ' · ' + q[5].toLocaleString('es-ES') + ' hab.' : '') + '</small>' +
+        '<span class="mv-dato"><i style="background:' + colorSol(q[4]) + '"></i>' + q[4] + ' kWh/kWp al año</span>' +
+        (a ? '<span class="mv-anos">Placas pagadas en <b>' + unDec(a) + ' años</b></span>' : '') +
+        (q[6] && !mini ? '<a href="' + D.base + q[6] + '">Ver ficha completa →</a>' : '');
+      tip.hidden = false;
+      var w = lienzo.clientWidth, tw = tip.offsetWidth, th = tip.offsetHeight;
+      tip.style.left = Math.max(6, Math.min(w - tw - 6, px - tw / 2)) + 'px';
+      tip.style.top = (py - th - 14 < 4 ? py + 16 : py - th - 14) + 'px';
+    };
+    var cercano = function (px, py) {
+      var m = aMapa(px, py), k = base * vista.s, mejor = null, dm = Math.pow(14 / k, 2);
+      for (var i = 0; i < D.p.length; i++) {
+        var q = D.p[i], dx = q[2] - m[0], dy = q[3] - m[1], d = dx * dx + dy * dy;
+        if (d < dm || (d === dm && mejor && q[5] > mejor[5])) { dm = d; mejor = q; }
+      }
+      return mejor;
+    };
+    var irA = function (q, zoom) {
+      fijo = q; vista.s = zoom || 7; vista.x = q[2] - W / 2; vista.y = q[3] - H / 2; limitar();
+      var p = aPantalla(q[2], q[3]); ficha(q, p[0], p[1]); requestAnimationFrame(animar);
+    };
+
+    var arrancar = function () {
+      medir();
+      cargarMapa(box.dataset.src).then(function (d) {
+        D = d; carga.hidden = true;
+        provs = Object.keys(d.prov).map(function (c) { return new Path2D(d.prov[c]); });
+        var foco = box.dataset.foco;
+        animar();
+        if (foco) {
+          var t = d.p.filter(function (q) { return q[6] === foco; })[0];
+          if (t) setTimeout(function () { irA(t, 6); }, 600);
+        }
+      }).catch(function () { carga.textContent = 'No se pudo cargar el mapa'; });
+    };
+
+    if (!mini) {
+      var arr = null, toques = {}, dist0 = 0, s0 = 1;
+      cv.addEventListener('pointerdown', function (e) {
+        toques[e.pointerId] = [e.offsetX, e.offsetY];
+        var ids = Object.keys(toques);
+        if (ids.length === 2) { var a = toques[ids[0]], b = toques[ids[1]]; dist0 = Math.hypot(a[0] - b[0], a[1] - b[1]); s0 = vista.s; }
+        arr = { x: e.offsetX, y: e.offsetY, vx: vista.x, vy: vista.y, movido: false };
+        cv.setPointerCapture(e.pointerId);
+      });
+      cv.addEventListener('pointermove', function (e) {
+        if (!D) return;
+        if (toques[e.pointerId]) toques[e.pointerId] = [e.offsetX, e.offsetY];
+        var ids = Object.keys(toques);
+        if (ids.length === 2) {
+          var a = toques[ids[0]], b = toques[ids[1]];
+          vista.s = s0 * Math.hypot(a[0] - b[0], a[1] - b[1]) / (dist0 || 1); limitar(); dibujar(); return;
+        }
+        if (arr && ids.length === 1) {
+          var k = base * vista.s, dx = e.offsetX - arr.x, dy = e.offsetY - arr.y;
+          if (Math.abs(dx) + Math.abs(dy) > 4) arr.movido = true;
+          if (arr.movido) { vista.x = arr.vx - dx / k; vista.y = arr.vy - dy / k; limitar(); tip.hidden = true; dibujar(); return; }
+        }
+        if (e.pointerType === 'mouse' && !fijo) {
+          var q = cercano(e.offsetX, e.offsetY);
+          if (q) { ficha(q, e.offsetX, e.offsetY); cv.style.cursor = q[6] ? 'pointer' : 'crosshair'; } else { tip.hidden = true; cv.style.cursor = 'grab'; }
+        }
+      });
+      var soltar = function (e) {
+        var ids = Object.keys(toques); delete toques[e.pointerId];
+        if (arr && !arr.movido && ids.length === 1) {
+          var q = cercano(e.offsetX, e.offsetY);
+          if (q) {
+            if (fijo === q && q[6]) { location.href = D.base + q[6]; return; }
+            fijo = q; ficha(q, e.offsetX, e.offsetY); pulso = 0; requestAnimationFrame(animar);
+          } else { fijo = null; tip.hidden = true; dibujar(); }
+        }
+        arr = null;
+      };
+      cv.addEventListener('pointerup', soltar);
+      cv.addEventListener('pointercancel', function (e) { delete toques[e.pointerId]; arr = null; });
+      cv.addEventListener('pointerleave', function () { if (!fijo) tip.hidden = true; });
+      cv.addEventListener('wheel', function (e) {
+        e.preventDefault();
+        var m = aMapa(e.offsetX, e.offsetY);
+        vista.s *= e.deltaY < 0 ? 1.25 : 0.8; limitar();
+        var m2 = aMapa(e.offsetX, e.offsetY);
+        vista.x += m[0] - m2[0]; vista.y += m[1] - m2[1]; limitar();
+        tip.hidden = !fijo; if (fijo) { var p = aPantalla(fijo[2], fijo[3]); ficha(fijo, p[0], p[1]); }
+        dibujar();
+      }, { passive: false });
+      box.querySelectorAll('.mv-zoom button').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var z = +b.dataset.z;
+          if (z === 0) { vista = { s: 1, x: 0, y: 0 }; fijo = null; tip.hidden = true; }
+          else { vista.s *= z > 0 ? 1.6 : 0.625; limitar(); }
+          if (fijo) { var p = aPantalla(fijo[2], fijo[3]); ficha(fijo, p[0], p[1]); }
+          dibujar();
+        });
+      });
+      var inp = box.querySelector('.mv-buscar input'), sug = box.querySelector('.mv-sug');
+      if (inp) {
+        inp.addEventListener('input', function () {
+          var v = norm(inp.value.trim());
+          if (!D || v.length < 2) { sug.hidden = true; return; }
+          var res = D.p.filter(function (q) { return norm(q[0]).indexOf(v) !== -1; })
+            .sort(function (a, b) { return (norm(b[0]).indexOf(v) === 0) - (norm(a[0]).indexOf(v) === 0) || b[5] - a[5]; }).slice(0, 8);
+          sug.innerHTML = res.map(function (q, i) {
+            return '<li><button type="button" data-i="' + D.p.indexOf(q) + '"><b>' + q[0] + '</b><small>' + (S && S.p[q[1]] ? S.p[q[1]].n : '') + '</small><i style="background:' + colorSol(q[4]) + '"></i></button></li>';
+          }).join('') || '<li class="nada">Sin resultados</li>';
+          sug.hidden = false;
+        });
+        sug.addEventListener('click', function (e) {
+          var b = e.target.closest('button'); if (!b) return;
+          var q = D.p[+b.dataset.i]; sug.hidden = true; inp.value = q[0]; irA(q, 7);
+          lienzo.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        });
+        inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { var b = sug.querySelector('button'); if (b) b.click(); } });
+      }
+    }
+    window.addEventListener('resize', function () { medir(); dibujar(); });
+    if ('IntersectionObserver' in window) {
+      var io = new IntersectionObserver(function (es) { if (es[0].isIntersecting) { io.disconnect(); arrancar(); } }, { rootMargin: '300px' });
+      io.observe(box);
+    } else arrancar();
+  };
+  document.querySelectorAll('.mapa-vivo').forEach(iniciarMapa);
 })();

@@ -8,6 +8,7 @@ import json
 import math
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -80,7 +81,7 @@ def convertir_mapa(ruta_geojson: str):
 
     def proy(lon, lat):
         if lon < -12:  # Canarias -> recuadro
-            lon, lat = lon + 6.5, lat + 7.4
+            lon, lat = lon + 9.2, lat + 6.3
         return round((lon - lon0) * k * esc, 1), round((lat_max - lat) * esc, 1)
 
     salida = {}
@@ -105,8 +106,81 @@ def convertir_mapa(ruta_geojson: str):
     print("mapa:", len(salida), "provincias,", F_MAPA.stat().st_size // 1024, "KB")
 
 
+F_MUNI = RAIZ / "data" / "municipios.json"
+
+
+def importar_municipios(ruta_csv: str):
+    """CSV de Wikidata (ine,nombre,coord,p) -> data/municipios.json sin datos solares todavía."""
+    import csv
+    previos = json.loads(F_MUNI.read_text(encoding="utf-8")) if F_MUNI.exists() else {}
+    d = {}
+    for x in csv.DictReader(open(ruta_csv, encoding="utf-8")):
+        c = x["ine"].strip()
+        if not c.isdigit() or len(c) > 5:
+            continue
+        c = c.zfill(5)
+        if c[:2] not in PROVINCIAS:
+            continue
+        lon, lat = (float(v) for v in x["coord"].replace("Point(", "").replace(")", "").split())
+        if not (27 < lat < 44.5 and -18.5 < lon < 4.5):
+            continue
+        p = int(float(x["p"] or 0))
+        if c not in d or p > d[c]["pob"]:
+            d[c] = {"n": x["nombre"], "lat": round(lat, 4), "lon": round(lon, 4), "pob": p}
+    for c, v in d.items():
+        if c in previos and "kwh" in previos[c]:
+            v.update({k: previos[c][k] for k in ("kwh", "m", "inc")})
+    F_MUNI.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print("municipios:", len(d))
+
+
+def descargar_municipios(hilos: int = 12):
+    """Producción PVGIS de cada municipio (1 kWp, inclinación óptima). Reanudable."""
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    d = json.loads(F_MUNI.read_text(encoding="utf-8"))
+    pendientes = [c for c, v in d.items() if "kwh" not in v]
+    print("pendientes:", len(pendientes), flush=True)
+    lock = threading.Lock()
+    hechos = [0]
+
+    def uno(c):
+        v = d[c]
+        url = (f"https://re.jrc.ec.europa.eu/api/v5_3/PVcalc?lat={v['lat']}&lon={v['lon']}&peakpower=1&loss=14"
+               "&optimalangles=1&outputformat=json")
+        for intento in range(4):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "cuantogasta/1.0"}), timeout=60) as r:
+                    j = json.load(r)
+                with lock:
+                    v["kwh"] = round(j["outputs"]["totals"]["fixed"]["E_y"])
+                    v["m"] = [round(m["E_m"]) for m in j["outputs"]["monthly"]["fixed"]]
+                    v["inc"] = j["inputs"]["mounting_system"]["fixed"]["slope"]["value"]
+                    hechos[0] += 1
+                    if hechos[0] % 500 == 0:
+                        F_MUNI.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                        print("hechos", hechos[0], flush=True)
+                return
+            except urllib.error.HTTPError as e:
+                if e.code == 400:  # punto sin datos (mar, etc.)
+                    return
+                time.sleep(3 * (intento + 1))
+            except Exception:
+                time.sleep(3 * (intento + 1))
+        time.sleep(0.25)
+
+    with ThreadPoolExecutor(hilos) as ex:
+        list(ex.map(uno, pendientes))
+    F_MUNI.write_text(json.dumps(d, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    print("FIN. con datos:", sum(1 for v in d.values() if "kwh" in v), "de", len(d), flush=True)
+
+
 if __name__ == "__main__":
-    if "--mapa" in sys.argv:
+    if "--importar" in sys.argv:
+        importar_municipios(sys.argv[sys.argv.index("--importar") + 1])
+    elif "--municipios" in sys.argv:
+        descargar_municipios()
+    elif "--mapa" in sys.argv:
         convertir_mapa(sys.argv[sys.argv.index("--mapa") + 1])
     else:
         descargar_pvgis()

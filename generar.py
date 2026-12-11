@@ -7,6 +7,7 @@ Uso:  python generar.py            (descarga + genera)
       python generar.py --sin-red  (solo genera con los datos ya guardados)
 """
 import datetime as dt
+import functools
 import html
 import json
 import math
@@ -219,7 +220,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <meta property="og:locale" content="es_ES">
 <meta name="theme-color" content="#0b1f1c">
 <link rel="icon" href="{url('/static/icono.svg')}" type="image/svg+xml">
-<link rel="stylesheet" href="{url('/static/estilo.css')}?v=19">
+<link rel="stylesheet" href="{url('/static/estilo.css')}?v=20">
 {ld}</head>
 <body>
 <header class="top"><div class="wrap top-in">
@@ -234,7 +235,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables.</p>
 <p><a href="{url('/precio-luz-manana/')}">Precio de mañana</a> · <a href="{url('/calculadora-consumo-electrico/')}">Calculadora</a> · <a href="{url('/precio-luz/')}">Histórico</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
 </div></footer>
-<script src="{url('/static/app.js')}?v=19" defer></script>
+<script src="{url('/static/app.js')}?v=20" defer></script>
 </body>
 </html>
 """
@@ -409,9 +410,9 @@ def teaser_solar() -> str:
     m = filas[0]
     return (f'<a class="card teaser-sol" href="{url("/placas-solares/")}">'
             f'<div class="t-txt"><span class="nuevo">☀️ NUEVO</span><h2>Mapa Solar de España</h2>'
-            f'<p>¿En cuántos años se pagan las placas solares en tu provincia? Con datos reales de la Comisión Europea.</p>'
-            f'<p class="t-dato">🥇 {m["nombre"]}: <b>{dec(m["r"]["anos"], 1)} años</b></p><span class="btn-sol">Ver mi provincia →</span></div>'
-            f'{mapa_svg(filas, "mapa teaser", enlaces=False)}</a>')
+            f'<p>El sol de los 8.000 pueblos y ciudades de España. Busca el tuyo y mira en cuántos años se pagan las placas.</p>'
+            f'<p class="t-dato">🥇 {m["nombre"]}: <b>{dec(m["r"]["anos"], 1)} años</b></p><span class="btn-sol">Buscar mi pueblo →</span></div>'
+            f'{mapa_vivo(mini=True) if F_MUNI.exists() else mapa_svg(filas, "mapa teaser", enlaces=False)}</a>')
 
 
 def generar_paginas(datos: dict):
@@ -822,6 +823,7 @@ DIAS_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 MES_CORTO = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
 
 
+@functools.lru_cache(maxsize=None)
 def forma_solar(lat: float, mes: int) -> list:
     """Reparto de la producción de un día a lo largo de las 24 horas (hora oficial española)."""
     n = sum(DIAS_MES[:mes]) + 15
@@ -846,7 +848,7 @@ def simular(prov: dict, lat: float, consumo: float, kwp: float, compra: float, e
     for m in range(12):
         dias = DIAS_MES[m]
         prod_m = prov["meses"][m] * kwp
-        forma = forma_solar(lat, m)
+        forma = forma_solar(round(lat, 1), m)
         auto_m = dias * sum(min(prod_m / dias * forma[h], cons_h[h]) for h in range(24))
         exc_m = prod_m - auto_m
         imp_m = consumo / 365 * dias - auto_m
@@ -902,8 +904,8 @@ def mapa_svg(filas: list, clase: str = "mapa", enlaces: bool = True, destacar: s
         t = (f'<path d="{f["path"]}" fill="{color_anos(f["r"]["anos"])}" data-cod="{f["cod"]}" class="{"dest" if f["slug"] == destacar else ""}">'
              f'<title>{f["nombre"]}: se pagan en {dec(f["r"]["anos"], 1)} años</title></path>')
         trazos.append(f'<a href="{url("/placas-solares/" + f["slug"] + "/")}">{t}</a>' if enlaces else t)
-    marco = '<rect x="8" y="560" width="250" height="132" rx="10" class="marco-canarias"/>'
-    return f'<svg class="{clase}" viewBox="0 0 800 700" role="img" aria-label="Mapa de España: años para amortizar placas solares por provincia">{marco}{"".join(trazos)}</svg>'
+    marco = '<rect x="8" y="605" width="310" height="148" rx="10" class="marco-canarias"/>'
+    return f'<svg class="{clase}" viewBox="0 0 800 760" role="img" aria-label="Mapa de España: años para amortizar placas solares por provincia">{marco}{"".join(trazos)}</svg>'
 
 
 def leyenda_mapa() -> str:
@@ -944,6 +946,9 @@ def form_solar(filas: list, sel: dict) -> str:
 
 def generar_solar():
     filas = datos_solares()
+    lista = municipios_solares(filas)
+    if lista:
+        exportar_puntos(lista)
     js = {f["cod"]: dict(n=f["nombre"], s=f["slug"], lat=f["lat"], a=f["sol"]["anual"], m=f["sol"]["meses"]) for f in filas}
     datos_js = f'<script id="datos-sol" type="application/json">{json.dumps(dict(p=js, perfil=[x / sum(PERFIL_BASE) for x in PERFIL_BASE], imp=IMP), separators=(",", ":"))}</script>'
     mejor, peor = filas[0], filas[-1]
@@ -961,9 +966,10 @@ def generar_solar():
     cuerpo = f"""
 <section class="hero hero-sol"><p class="fecha">☀️ Nuevo · datos reales de la Comisión Europea</p>
 <h1>Mapa Solar de España</h1>
-<p class="sub">¿En cuántos años se pagan las placas solares en tu provincia? Toca tu provincia en el mapa.</p>
-<div class="chips"><span class="chip">🥇 {mejor['nombre']}: <b>{dec(mejor['r']['anos'], 1)} años</b></span><span class="chip">🐢 {peor['nombre']}: <b>{dec(peor['r']['anos'], 1)} años</b></span><span class="chip">🇪🇸 Media: <b>{dec(media_anos, 1)} años</b></span></div>
+<p class="sub">El sol de los 8.000 municipios de España, punto a punto. Busca tu pueblo y mira en cuántos años se pagan las placas.</p>
+{chips_muni(lista)}<div class="chips"><span class="chip">🥇 {mejor['nombre']}: <b>{dec(mejor['r']['anos'], 1)} años</b></span><span class="chip">🐢 {peor['nombre']}: <b>{dec(peor['r']['anos'], 1)} años</b></span><span class="chip">🇪🇸 Media: <b>{dec(media_anos, 1)} años</b></span></div>
 </section>
+{mapa_vivo() if lista else ""}
 <div class="card mapa-card">{mapa_svg(filas)}{leyenda_mapa()}<p class="nota">Vivienda tipo: {SOL_DEF['consumo']} kWh/año, instalación de 2-3 kWp a {SOL_DEF['coste_kwp']} €/kWp, luz a {dec(SOL_DEF['compra'], 2)} €/kWh y excedentes a {dec(SOL_DEF['excedente'], 2)} €/kWh. Canarias, abajo a la izquierda.</p></div>
 <h2>🧮 Calcula tu casa</h2>
 {form_solar(filas, next(f for f in filas if f['slug'] == 'madrid'))}
@@ -1010,6 +1016,7 @@ def generar_solar():
 {form_solar(filas, f)}
 {datos_js}
 <div class="card mapa-card mini">{mapa_svg(filas, "mapa mini", destacar=f['slug'])}<p class="nota">{f['nombre']} es la #{f['pos']} de {len(filas)}. <a href="{url('/placas-solares/')}">Ver el mapa completo →</a></p></div>
+{bloque_municipios_prov(f, lista)}
 {caja_solar_amazon()}
 {faq_html(faq_p)}
 <h2>Provincias cercanas</h2>
@@ -1019,8 +1026,18 @@ def generar_solar():
                f"En {f['nombre']} cada kWp produce {f['sol']['anual']:.0f} kWh/año. Una vivienda tipo ahorra {eur(r['ahorro'], 0)}/año y amortiza las placas en {dec(r['anos'], 1)} años (#{f['pos']} de {len(filas)}).",
                cuerpo, faq_ld(faq_p))
 
+    if lista:
+        generar_municipios(filas, lista)
     generar_kit_balcon(filas, datos_js)
     return filas
+
+
+def chips_muni(lista: list) -> str:
+    if not lista:
+        return ""
+    a, b = lista[0], lista[-1]
+    return (f'<div class="chips"><span class="chip">☀️ Más sol: <b>{html.escape(a["n"])}</b> ({a["kwh"]} kWh/kWp)</span>'
+            f'<span class="chip">☁️ Menos sol: <b>{html.escape(b["n"])}</b> ({b["kwh"]})</span></div>')
 
 
 def caja_solar_amazon() -> str:
@@ -1069,6 +1086,181 @@ def generar_kit_balcon(filas: list, datos_js: str):
            "Calcula cuánto ahorra un kit de placas solares de balcón enchufable de 800 W en tu provincia y en cuántos años se paga. Con datos reales de radiación.",
            cuerpo, faq_ld(faq))
 
+
+
+# --------------------------------------------------------------------------- placas solares por municipio
+from solar import F_MUNI  # noqa: E402
+import unicodedata  # noqa: E402
+
+POB_PAGINA = 2000  # municipios con página propia
+
+
+def slugify(t: str) -> str:
+    t = unicodedata.normalize("NFKD", t).encode("ascii", "ignore").decode().lower()
+    return "-".join("".join(c if c.isalnum() else " " for c in t).split())
+
+
+def proyectar(lat: float, lon: float) -> tuple:
+    """Misma proyección que el mapa de provincias (800 de ancho, Canarias en recuadro)."""
+    k = math.cos(math.radians(40))
+    esc = 800 / ((4.6 + 9.5) * k)
+    if lon < -12:
+        lon, lat = lon + 9.2, lat + 6.3
+    return round((lon + 9.5) * k * esc, 1), round((44.0 - lat) * esc, 1)
+
+
+def municipios_solares(filas: list) -> list:
+    if not F_MUNI.exists():
+        return []
+    d = json.loads(F_MUNI.read_text(encoding="utf-8"))
+    prov = {f["cod"]: f for f in filas}
+    lista = []
+    for ine, v in d.items():
+        if "kwh" not in v or ine[:2] not in prov:
+            continue
+        t = dict(ine=ine, n=v["n"], lat=v["lat"], lon=v["lon"], pob=v["pob"], kwh=v["kwh"], m=v["m"], inc=v["inc"], prov=prov[ine[:2]])
+        sol = {"anual": t["kwh"], "meses": t["m"]}
+        t["kwp"] = kwp_sugerido(sol, SOL_DEF["consumo"])
+        t["r"] = simular(sol, t["lat"], SOL_DEF["consumo"], t["kwp"], SOL_DEF["compra"], SOL_DEF["excedente"], SOL_DEF["coste_kwp"])
+        lista.append(t)
+    # posición en España y en su provincia (por sol)
+    lista.sort(key=lambda t: -t["kwh"])
+    for i, t in enumerate(lista, 1):
+        t["pos_es"] = i
+    por_prov: dict = {}
+    for t in lista:
+        por_prov.setdefault(t["ine"][:2], []).append(t)
+    for ts in por_prov.values():
+        for i, t in enumerate(ts, 1):
+            t["pos_prov"] = i
+            t["n_prov"] = len(ts)
+    # rutas (solo municipios grandes tienen página)
+    usados = set()
+    for t in lista:
+        t["ruta"] = ""
+        if t["pob"] >= POB_PAGINA:
+            s = slugify(t["n"].split("/")[0]) or t["ine"]
+            ruta = f"/placas-solares/{t['prov']['slug']}/{s}/"
+            if ruta in usados:
+                ruta = f"/placas-solares/{t['prov']['slug']}/{s}-{t['ine']}/"
+            usados.add(ruta)
+            t["ruta"] = ruta
+    return lista
+
+
+def exportar_puntos(lista: list):
+    """JSON compacto para el mapa de puntos: lo descarga el navegador solo cuando el mapa se ve."""
+    mapa = json.loads(F_MAPA.read_text(encoding="utf-8"))
+    pts = []
+    for t in sorted(lista, key=lambda t: t["pob"]):
+        x, y = proyectar(t["lat"], t["lon"])
+        pts.append([t["n"], t["ine"][:2], x, y, t["kwh"], t["pob"], t["ruta"][len("/placas-solares/"):] if t["ruta"] else ""])
+    (DIST / "datos").mkdir(parents=True, exist_ok=True)
+    (DIST / "datos" / "sol-municipios.json").write_text(
+        json.dumps({"prov": mapa, "base": url("/placas-solares/"), "p": pts}, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def mapa_vivo(foco: str = "", mini: bool = False, alto: str = "") -> str:
+    """Mapa de puntos en canvas: un punto por municipio, color = sol. Lo dibuja app.js."""
+    controles = "" if mini else (
+        '<div class="mv-barra"><div class="mv-buscar"><input type="search" placeholder="🔎 Busca tu pueblo o ciudad…" aria-label="Buscar municipio" autocomplete="off">'
+        '<ul class="mv-sug" hidden></ul></div>'
+        '<div class="mv-zoom"><button type="button" data-z="1" aria-label="Acercar">+</button><button type="button" data-z="-1" aria-label="Alejar">−</button>'
+        '<button type="button" data-z="0" aria-label="Ver toda España">⟲</button></div></div>')
+    ley = ('<div class="mv-ley"><span>Menos sol</span><i></i><span>Más sol</span><small>kWh que produce cada kWp al año</small></div>')
+    return (f'<div class="mapa-vivo{" mv-mini" if mini else ""}" data-src="{url("/datos/sol-municipios.json")}" data-foco="{foco}"{f" style=\"--alto:{alto}\"" if alto else ""}>'
+            f'{controles}<div class="mv-lienzo"><canvas aria-label="Mapa de España con la producción solar de cada municipio" role="img"></canvas>'
+            f'<div class="mv-tip" hidden></div><div class="mv-carga">☀️ Cargando 8.000 municipios…</div></div>{"" if mini else ley}</div>')
+
+
+def datos_sol_json(filas: list, extra: dict = None) -> str:
+    js = {f["cod"]: dict(n=f["nombre"], s=f["slug"], lat=f["lat"], a=f["sol"]["anual"], m=f["sol"]["meses"]) for f in filas}
+    if extra:
+        js["t"] = extra
+    return f'<script id="datos-sol" type="application/json">{json.dumps(dict(p=js, perfil=[x / sum(PERFIL_BASE) for x in PERFIL_BASE], imp=IMP), ensure_ascii=False, separators=(",", ":"))}</script>'
+
+
+def form_solar_muni(filas: list, t: dict) -> str:
+    f = form_solar(filas, t["prov"])
+    return f.replace('<select name="prov">', f'<select name="prov"><option value="t" selected>{html.escape(t["n"])}</option>', 1).replace(
+        f'<option value="{t["prov"]["cod"]}" selected>', f'<option value="{t["prov"]["cod"]}">', 1).replace(
+        f'name="kwp" type="number" min="0.5" max="20" step="0.5" value="{t["prov"]["kwp"]}"', f'name="kwp" type="number" min="0.5" max="20" step="0.5" value="{t["kwp"]}"', 1)
+
+
+def bloque_municipios_prov(f: dict, lista: list) -> str:
+    ts = [t for t in lista if t["ine"][:2] == f["cod"]]
+    if not ts:
+        return ""
+    con = [t for t in ts if t["ruta"]]
+    top = ts[:8]
+    def nombre(t):
+        return f'<a href="{url(t["ruta"])}">{html.escape(t["n"])}</a>' if t["ruta"] else html.escape(t["n"])
+
+    filas_t = "".join(
+        f'<tr><td>{t["pos_prov"]}</td><td>{nombre(t)}</td>'
+        f'<td>{t["kwh"]}</td><td><b style="color:{color_anos(t["r"]["anos"])}">{dec(t["r"]["anos"], 1)}</b></td></tr>' for t in top)
+    todos = "".join(f'<a href="{url(t["ruta"])}">{html.escape(t["n"])}</a>' for t in sorted(con, key=lambda t: slugify(t["n"])))
+    return (f'<h2>☀️ Los municipios con más sol de {f["nombre"]}</h2>'
+            f'<div class="card"><table class="horas"><thead><tr><th>#</th><th>Municipio</th><th>kWh/kWp</th><th>Años</th></tr></thead><tbody>{filas_t}</tbody></table>'
+            f'<p class="nota">{len(ts)} municipios analizados. El que más sol recibe es {html.escape(ts[0]["n"])} y el que menos, {html.escape(ts[-1]["n"])}.</p></div>'
+            + (f'<details class="card todos-muni"><summary>📍 Ver los {len(con)} municipios con ficha</summary><div class="lista-muni">{todos}</div></details>' if con else ""))
+
+
+def generar_municipios(filas: list, lista: list):
+    media_es = sum(t["kwh"] for t in lista) / len(lista)
+    total = len(lista)
+    por_prov: dict = {}
+    for t in lista:
+        por_prov.setdefault(t["ine"][:2], []).append(t)
+    for t in lista:
+        if not t["ruta"]:
+            continue
+        r, p = t["r"], t["prov"]
+        n = html.escape(t["n"])
+        media_p = sum(x["kwh"] for x in por_prov[t["ine"][:2]]) / len(por_prov[t["ine"][:2]])
+        dif_p = (t["kwh"] / media_p - 1) * 100
+        dif_es = (t["kwh"] / media_es - 1) * 100
+        cerca = sorted((x for x in lista if x["ruta"] and x is not t), key=lambda x: (x["lat"] - t["lat"]) ** 2 + ((x["lon"] - t["lon"]) * 0.77) ** 2)[:6]
+
+        def frase_dif(d, donde):
+            return f"<b>{abs(d):.0f} % más</b> sol que la media de {donde}" if d >= 0.5 else (
+                f"<b>{abs(d):.0f} % menos</b> sol que la media de {donde}" if d <= -0.5 else f"el mismo sol que la media de {donde}")
+
+        extra = dict(n=t["n"], s=p["slug"], lat=t["lat"], a=t["kwh"], m=t["m"])
+        faq = [
+            (f"¿Compensan las placas solares en {t['n']}?",
+             f"En {t['n']} cada kWp instalado produce unos {t['kwh']} kWh al año (datos PVGIS de la Comisión Europea). Una vivienda tipo con {dec(t['kwp'], 1)} kWp ahorraría unos {eur(r['ahorro'], 0)} al año y recuperaría la inversión en unos {dec(r['anos'], 1)} años."),
+            (f"¿Cuántas placas solares necesito en {t['n']}?",
+             f"Para un consumo de {SOL_DEF['consumo']} kWh al año, unos {dec(t['kwp'], 1)} kWp: unas {math.ceil(t['kwp'] * 1000 / 450)} placas de 450 W orientadas al sur con una inclinación de unos {t['inc']}º."),
+            (f"¿Cuánto produce una placa solar en {t['n']}?",
+             f"Una placa de 450 W produce unos {t['kwh'] * 0.45:.0f} kWh al año: unos {min(t['m']) * 0.45:.0f} kWh en el peor mes y {max(t['m']) * 0.45:.0f} kWh en el mejor."),
+        ]
+        cuerpo = f"""
+<p class="miga"><a href="{url('/placas-solares/')}">Mapa Solar</a> › <a href="{url('/placas-solares/' + p['slug'] + '/')}">{p['nombre']}</a> › {n}</p>
+<section class="hero hero-sol"><p class="fecha">☀️ #{t['pos_es']} de {f'{total:,}'.replace(',', '.')} municipios de España por horas de sol</p>
+<h1>¿Compensan las placas solares en {n}?</h1>
+<div class="hero-precio"><strong>{dec(r['anos'], 1)}</strong><span>años<em>en pagarse (vivienda tipo)</em></span></div>
+<div class="chips"><span class="chip">☀️ <b>{t['kwh']} kWh</b> por kWp al año</span><span class="chip">💶 Ahorro <b>{eur(r['ahorro'], 0)}/año</b></span><span class="chip">📈 <b>{eur(r['neto25'], 0)}</b> en 25 años</span></div>
+</section>
+<div class="card info"><span class="i">📍</span><p>{n} recibe {frase_dif(dif_p, p['nombre'])} y {frase_dif(dif_es, 'España')}. Es el municipio nº {t['pos_prov']} de {t['n_prov']} de su provincia.</p></div>
+<div class="stats">
+<div class="stat"><span>☀️ Instalación tipo</span><strong>{dec(t['kwp'], 1)} kWp</strong><small>~{math.ceil(t['kwp'] * 1000 / 450)} placas de 450 W</small></div>
+<div class="stat"><span>📐 Inclinación ideal</span><strong>{t['inc']}º</strong><small>mirando al sur</small></div>
+<div class="stat"><span>🧾 Inversión</span><strong>{eur(r['coste'], 0)}</strong><small>a {SOL_DEF['coste_kwp']} €/kWp</small></div>
+</div>
+{grafico_meses(r)}
+{mapa_vivo(foco=t['ruta'][len('/placas-solares/'):], alto='380px')}
+<h2>🧮 Calcula tu casa en {n}</h2>
+{form_solar_muni(filas, t)}
+{datos_sol_json(filas, extra)}
+{caja_solar_amazon()}
+{faq_html(faq)}
+<h2>Municipios cercanos</h2>
+<div class="rejilla">{''.join(f'<a class="tile" href="{url(c["ruta"])}"><span class="n">{html.escape(c["n"])}</span><strong>{dec(c["r"]["anos"], 1)} años</strong><small>{c["kwh"]} kWh/kWp</small></a>' for c in cerca)}</div>
+"""
+        pagina(t["ruta"], f"¿Compensan las placas solares en {t['n']}? Ahorro y años de amortización | {NOMBRE}",
+               f"En {t['n']} ({p['nombre']}) cada kWp produce {t['kwh']} kWh al año. Una vivienda tipo ahorra {eur(r['ahorro'], 0)} al año y amortiza las placas en {dec(r['anos'], 1)} años.",
+               cuerpo, faq_ld(faq))
 
 
 if __name__ == "__main__":
