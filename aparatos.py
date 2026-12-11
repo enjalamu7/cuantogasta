@@ -168,3 +168,62 @@ APARATOS = [
 ]
 
 CATEGORIAS = ["Calefacción", "Lavado", "Cocina", "Agua caliente", "Siempre enchufados", "Climatización", "Electrónica", "Hogar", "Movilidad"]
+
+
+# Icono de cada aparato y la opción que menos gasta (qué comprar), con el ahorro aproximado frente a un modelo
+# corriente o antiguo. "alt": True si la recomendación es otro tipo de aparato que hace el mismo trabajo.
+ICONOS = {
+    "calefactor": "🌬️", "radiador-de-aceite": "🔥", "emisor-termico": "♨️", "estufa-halogena": "🔆",
+    "bomba-de-calor": "❄️", "manta-electrica": "🛌", "calientacamas": "🛏️", "deshumidificador": "💧",
+    "lavadora": "🫧", "secadora": "🌀", "lavavajillas": "🍽️", "horno": "🍕", "freidora-de-aire": "🍟",
+    "vitroceramica": "🍳", "microondas": "📡", "hervidor": "🫖", "cafetera": "☕", "nevera": "🧊",
+    "congelador": "🥶", "aire-acondicionado": "🌡️", "ventilador": "🪭", "termo-electrico": "🚿",
+    "television": "📺", "ordenador": "🖥️", "pc-gaming": "🎮", "consola": "🕹️", "router": "📶",
+    "secador-de-pelo": "💇", "plancha": "👕", "aspiradora": "🧹", "coche-electrico": "🚗",
+}
+
+ECO = {
+    "calefactor": dict(que="Calefactor cerámico con termostato y modo eco", ahorro=0.25, q="calefactor ceramico termostato modo eco"),
+    "radiador-de-aceite": dict(que="Radiador de aceite con termostato digital y temporizador", ahorro=0.15, q="radiador aceite termostato digital temporizador"),
+    "emisor-termico": dict(que="Emisor térmico programable con wifi", ahorro=0.2, q="emisor termico wifi programable"),
+    "estufa-halogena": dict(que="Manta eléctrica: calienta a la persona con 100 W", ahorro=0.9, q="manta electrica", alt=True),
+    "bomba-de-calor": dict(que="Split inverter A+++ con bomba de calor", ahorro=0.2, q="aire acondicionado inverter A+++ bomba de calor"),
+    "manta-electrica": dict(que="Manta eléctrica con apagado automático y varios niveles", ahorro=0.1, q="manta electrica apagado automatico"),
+    "calientacamas": dict(que="Calientacamas con temporizador", ahorro=0.1, q="calientacamas temporizador"),
+    "deshumidificador": dict(que="Deshumidificador con higrostato", ahorro=0.25, q="deshumidificador higrostato bajo consumo"),
+    "lavadora": dict(que="Lavadora de clase energética A", ahorro=0.3, q="lavadora clase A"),
+    "secadora": dict(que="Secadora con bomba de calor", ahorro=0.5, q="secadora bomba de calor"),
+    "lavavajillas": dict(que="Lavavajillas de clase energética B o superior", ahorro=0.25, q="lavavajillas clase B"),
+    "horno": dict(que="Freidora de aire: cocina lo mismo calentando menos espacio", ahorro=0.5, q="freidora de aire", alt=True),
+    "freidora-de-aire": dict(que="Freidora de aire de 4-6 litros", ahorro=0.1, q="freidora de aire 5 litros"),
+    "vitroceramica": dict(que="Placa de inducción", ahorro=0.25, q="placa de induccion"),
+    "microondas": dict(que="Microondas inverter", ahorro=0.1, q="microondas inverter"),
+    "hervidor": dict(que="Hervidor con control de temperatura", ahorro=0.15, q="hervidor control temperatura"),
+    "cafetera": dict(que="Cafetera con apagado automático", ahorro=0.3, q="cafetera apagado automatico"),
+    "nevera": dict(que="Frigorífico de clase energética A, B o C", ahorro=0.5, q="frigorifico combi clase B"),
+    "congelador": dict(que="Congelador de clase energética A, B o C", ahorro=0.4, q="congelador vertical clase C"),
+    "aire-acondicionado": dict(que="Split inverter A+++", ahorro=0.25, q="aire acondicionado inverter A+++"),
+    "ventilador": dict(que="Ventilador con motor DC", ahorro=0.5, q="ventilador motor DC"),
+    "termo-electrico": dict(que="Termo con bomba de calor (aerotermia)", ahorro=0.6, q="termo bomba de calor aerotermia"),
+    "television": dict(que="Tele LED con buena etiqueta energética y modo eco", ahorro=0.25, q="television LED eficiente"),
+    "ordenador": dict(que="Mini PC de bajo consumo", ahorro=0.7, q="mini pc"),
+    "pc-gaming": dict(que="Fuente de alimentación 80 Plus Gold", ahorro=0.08, q="fuente alimentacion 80 plus gold"),
+    "consola": dict(que="Regleta con interruptor para cortar el modo reposo", ahorro=0.05, q="regleta con interruptor"),
+    "router": dict(que="Enchufe inteligente programable", ahorro=0.3, q="enchufe inteligente programable"),
+    "secador-de-pelo": dict(que="Secador iónico (seca en menos tiempo)", ahorro=0.2, q="secador de pelo ionico"),
+    "plancha": dict(que="Plancha de vapor con apagado automático", ahorro=0.1, q="plancha vapor apagado automatico"),
+    "aspiradora": dict(que="Aspiradora sin cable", ahorro=0.6, q="aspiradora sin cable"),
+    "coche-electrico": dict(que="Cargador wallbox programable", ahorro=0.3, q="wallbox programable"),
+}
+
+# Accesorios baratos que ayudan a gastar menos (para enlazar en toda la web)
+GADGETS = [
+    ("🔌", "Enchufe con medidor de consumo", "Mira cuánto gasta cada aparato de verdad", "enchufe inteligente medidor consumo"),
+    ("⏱️", "Enchufe programable", "Pon el termo o la lavadora en la hora barata", "enchufe programable temporizador"),
+    ("🧱", "Burletes para puertas y ventanas", "Que el calor no se escape", "burletes puertas ventanas"),
+    ("🪟", "Cortinas térmicas", "Aíslan del frío por la noche", "cortinas termicas aislantes"),
+    ("💡", "Bombillas LED", "Gastan hasta un 85 % menos", "bombillas led"),
+    ("🌡️", "Termostato inteligente", "Calefacción solo cuando hace falta", "termostato inteligente wifi"),
+    ("🔋", "Regleta con interruptor", "Adiós al consumo en reposo", "regleta con interruptor"),
+    ("🧦", "Bata y calcetines térmicos", "Calentarte a ti es lo más barato", "bata termica"),
+]

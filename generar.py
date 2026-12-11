@@ -18,7 +18,7 @@ import urllib.request
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from aparatos import APARATOS, CATEGORIAS
+from aparatos import APARATOS, CATEGORIAS, ECO, GADGETS, ICONOS
 
 RAIZ = Path(__file__).parent
 DATOS = RAIZ / "data" / "historico"
@@ -180,14 +180,30 @@ def uso_tipico(a: dict) -> str:
 
 
 # --------------------------------------------------------------------------- plantilla
-def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None, h_titulo=None) -> None:
+SITEMAP: list = []
+
+
+def cap(s: str) -> str:
+    return s[0].upper() + s[1:]
+
+
+def ico(slug: str) -> str:
+    return ICONOS.get(slug, "🔌")
+
+
+def btn_amazon(q: str, texto: str = "Ver en Amazon", clase: str = "amz-btn") -> str:
+    return f'<a class="{clase}" href="{amazon(q)}" rel="sponsored nofollow noopener" target="_blank">{texto}</a>'
+
+
+def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
     canon = f"{SITE_URL}{ruta}"
     ld = ""
     for j in (jsonld if isinstance(jsonld, list) else [jsonld] if jsonld else []):
         ld += f'<script type="application/ld+json">{json.dumps(j, ensure_ascii=False)}</script>\n'
-    nav = [("/", "Precio hoy"), ("/precio-luz-manana/", "Mañana"), ("/cuanto-consume/", "Aparatos"),
-           ("/que-calefaccion-gasta-menos/", "Calefacción"), ("/calculadora-consumo-electrico/", "Calculadora")]
-    nav_html = "".join(f'<a href="{url(r)}"{" aria-current=page" if r == ruta else ""}>{t}</a>' for r, t in nav)
+    nav = [("/", "⚡", "Hoy"), ("/precio-luz-manana/", "📅", "Mañana"), ("/cuanto-consume/", "🔌", "Aparatos"),
+           ("/electrodomesticos-que-menos-gastan/", "🏆", "Los que menos gastan"),
+           ("/que-calefaccion-gasta-menos/", "🔥", "Calefacción"), ("/calculadora-consumo-electrico/", "🧮", "Calculadora")]
+    nav_html = "".join(f'<a href="{url(r)}"{" aria-current=page" if r == ruta else ""}><span>{i}</span>{t}</a>' for r, i, t in nav)
     doc = f"""<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -201,24 +217,24 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None, h_titulo
 <meta property="og:description" content="{esc(desc)}">
 <meta property="og:url" content="{canon}">
 <meta property="og:locale" content="es_ES">
-<meta name="theme-color" content="#0f766e">
+<meta name="theme-color" content="#0b1f1c">
 <link rel="icon" href="{url('/static/icono.svg')}" type="image/svg+xml">
-<link rel="stylesheet" href="{url('/static/estilo.css')}?v=3">
+<link rel="stylesheet" href="{url('/static/estilo.css')}?v=10">
 {ld}</head>
 <body>
-<header class="top"><div class="wrap">
-<a class="logo" href="{url('/')}"><span class="rayo">⚡</span>{NOMBRE}</a>
+<header class="top"><div class="wrap top-in">
+<a class="logo" href="{url('/')}"><img src="{url('/static/icono.svg')}" alt="" width="28" height="28">{NOMBRE}</a>
 <nav>{nav_html}</nav>
 </div></header>
 <main class="wrap">
 {cuerpo}
 </main>
 <footer><div class="wrap">
-<p><strong>{NOMBRE}</strong> calcula lo que cuesta encender cada aparato con el precio real de la luz en España. Precios del PVPC 2.0TD publicados por <a href="https://www.ree.es/es/apidatos" rel="noopener">Red Eléctrica</a>, actualizados a diario de forma automática. Los costes son estimaciones orientativas.</p>
-<p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables. Algunos enlaces de esta web son de afiliado: a ti no te cuestan nada más.</p>
-<p><a href="{url('/precio-luz/')}">Histórico de precios</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
+<p>⚡ <strong>{NOMBRE}</strong> · Precios oficiales de <a href="https://www.ree.es/es/apidatos" rel="noopener">Red Eléctrica</a>, actualizados solos cada día. Costes orientativos.</p>
+<p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables.</p>
+<p><a href="{url('/precio-luz/')}">Histórico</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
 </div></footer>
-<script src="{url('/static/app.js')}?v=3" defer></script>
+<script src="{url('/static/app.js')}?v=10" defer></script>
 </body>
 </html>
 """
@@ -228,44 +244,31 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None, h_titulo
     SITEMAP.append(canon)
 
 
-SITEMAP: list = []
-
-
 # --------------------------------------------------------------------------- bloques
 def grafico(precios: list, fecha: str) -> str:
-    alto, ancho_barra, hueco = 160, 26, 6
-    pmax = max(precios) * 1.08
+    alto, ancho_barra, hueco = 150, 26, 6
+    pmax = max(precios) * 1.05
     barras = []
     for h, p in enumerate(precios):
         x = h * (ancho_barra + hueco)
         alt = p / pmax * alto
         barras.append(
-            f'<g class="b {nivel(p, precios)}" data-hora="{h}"><rect x="{x}" y="{alto - alt:.1f}" width="{ancho_barra}" height="{alt:.1f}" rx="4">'
-            f'<title>{franja(h)}: {dec(kwh(p), 4)} €/kWh</title></rect>'
-            f'<text x="{x + ancho_barra / 2}" y="{alto + 16}" text-anchor="middle">{h}</text></g>')
+            f'<g class="b {nivel(p, precios)}" data-hora="{h}"><rect x="{x}" y="{alto - alt:.1f}" width="{ancho_barra}" height="{alt:.1f}" rx="6">'
+            f'<title>{franja(h)} · {dec(kwh(p) * IMP, 3)} €/kWh</title></rect>'
+            + (f'<text x="{x + ancho_barra / 2}" y="{alto + 18}" text-anchor="middle">{h}h</text>' if h % 3 == 0 else "") + '</g>')
     ancho = len(precios) * (ancho_barra + hueco) - hueco
-    return (f'<figure class="grafico" data-fecha="{fecha}"><svg viewBox="0 0 {ancho} {alto + 22}" role="img" '
+    return (f'<div class="card grafico" data-fecha="{fecha}"><svg viewBox="0 0 {ancho} {alto + 24}" role="img" '
             f'aria-label="Precio de la luz por horas el {fecha_larga(fecha)}">{"".join(barras)}</svg>'
-            f'<figcaption><span class="ley bajo"></span>Barato <span class="ley medio"></span>Medio <span class="ley alto"></span>Caro · Precio PVPC sin impuestos</figcaption></figure>')
+            f'<div class="leyenda"><span class="ley bajo"></span>Barata<span class="ley medio"></span>Normal<span class="ley alto"></span>Cara</div></div>')
 
 
 def tabla_horas(precios: list, fecha: str) -> str:
-    filas = []
-    for h, p in enumerate(precios):
-        filas.append(f'<tr class="{nivel(p, precios)}" data-hora="{h}"><td>{franja(h)}</td>'
-                     f'<td><strong>{dec(kwh(p), 4)}</strong></td><td>{dec(kwh(p) * IMP, 4)}</td></tr>')
-    return (f'<table class="horas" data-fecha="{fecha}"><thead><tr><th>Hora</th><th>€/kWh sin impuestos</th><th>€/kWh con impuestos*</th></tr></thead>'
-            f'<tbody>{"".join(filas)}</tbody></table>'
-            '<p class="nota">* Con impuesto eléctrico (5,11 %) e IVA (21 %). No incluye el término de potencia ni el alquiler del contador, que se pagan aparte aunque no consumas.</p>')
-
-
-def tarjetas_resumen(precios: list) -> str:
-    r = resumen(precios)
-    return f"""<div class="tarjetas">
-<div class="t"><span>Precio medio</span><strong>{dec(kwh(r['media']), 4)} €/kWh</strong><small>{dec(kwh(r['media']) * IMP, 3)} € con impuestos</small></div>
-<div class="t bajo"><span>Hora más barata</span><strong>{franja(r['hmin'])}</strong><small>{dec(kwh(r['pmin']), 4)} €/kWh</small></div>
-<div class="t alto"><span>Hora más cara</span><strong>{franja(r['hmax'])}</strong><small>{dec(kwh(r['pmax']), 4)} €/kWh</small></div>
-</div>"""
+    filas = "".join(f'<tr class="{nivel(p, precios)}" data-hora="{h}"><td>{franja(h)}</td>'
+                    f'<td>{dec(kwh(p) * IMP, 4)}</td><td>{dec(kwh(p), 4)}</td></tr>' for h, p in enumerate(precios))
+    return (f'<details class="card plegable"><summary>🕐 Ver las 24 horas</summary>'
+            f'<table class="horas" data-fecha="{fecha}"><thead><tr><th>Hora</th><th>€/kWh con impuestos</th><th>Sin impuestos</th></tr></thead>'
+            f'<tbody>{filas}</tbody></table>'
+            '<p class="nota">Con impuesto eléctrico (5,11 %) e IVA (21 %). No incluye término de potencia ni alquiler de contador.</p></details>')
 
 
 DURACION = {"lavadora": 2, "lavavajillas": 3, "secadora": 2, "termo-electrico": 3, "coche-electrico": 5}
@@ -277,53 +280,89 @@ def bloque_mejores_horas(precios: list) -> str:
         if not a.get("desplazable"):
             continue
         n = DURACION.get(a["slug"], 2)
-        h, m = mejor_ventana(precios, n)
-        ahorro = 1 - m / max(sum(precios[i:i + n]) / n for i in range(len(precios) - n + 1))
-        items.append(f'<li><a href="{url("/cuanto-consume/" + a["slug"] + "/")}"><strong>{a["nombre"].capitalize()}</strong></a>: '
-                     f'de {franja(h, n)} <span class="pill bajo">{ahorro * 100:.0f} % más barato que en la peor franja</span></li>')
-    return "<ul class='mejores'>" + "".join(items) + "</ul>"
+        h, _ = mejor_ventana(precios, n)
+        items.append(f'<a class="hora-tile" href="{url("/cuanto-consume/" + a["slug"] + "/")}"><span class="i">{ico(a["slug"])}</span>'
+                     f'<small>{cap(a["nombre"])}</small><strong>{h}–{(h + n) % 24} h</strong></a>')
+    return f'<div class="fila-scroll">{"".join(items)}</div>'
 
 
-def bloque_ahora(precio_kwh: float, slugs: list) -> str:
-    celdas = []
-    for s in slugs:
-        a = next(x for x in APARATOS if x["slug"] == s)
-        c, lab = coste_unidad(a, precio_kwh)
-        celdas.append(f'<a class="ap" href="{url("/cuanto-consume/" + s + "/")}"><span>{a["nombre"].capitalize()}</span>'
-                      f'<strong>{eur(c, 2 if c >= 0.1 else 3)}</strong><small>por {lab}</small></a>')
-    return f'<div class="rejilla">{"".join(celdas)}</div>'
+def tile_aparato(a: dict, precio_kwh: float, con_precio: bool = True) -> str:
+    c, lab = coste_unidad(a, precio_kwh)
+    precio = f'<strong>{eur(c, 2 if c >= 0.1 else 3)}</strong><small>/{lab.replace("hora de uso", "hora")}</small>' if con_precio else ""
+    return (f'<a class="tile" href="{url("/cuanto-consume/" + a["slug"] + "/")}"><span class="i">{ico(a["slug"])}</span>'
+            f'<span class="n">{cap(a["nombre"])}</span>{precio}</a>')
 
 
-def caja_amazon(q: str, texto: str) -> str:
-    return (f'<aside class="amz"><p>{texto}</p><a class="btn" href="{amazon(q)}" rel="sponsored nofollow noopener" target="_blank">'
-            f'Ver modelos en Amazon →</a><small>Enlace de afiliado</small></aside>')
+MESES_USO = {"Calefacción": 5, "Climatización": 3}  # meses al año que se usa de verdad
+
+
+def ahorro_anual(a: dict, precio_kwh: float) -> float:
+    return coste_mes(a, precio_kwh) * MESES_USO.get(a["cat"], 12) * ECO[a["slug"]]["ahorro"]
+
+
+def tarjeta_eco(a: dict, precio_kwh: float, grande: bool = False) -> str:
+    e = ECO[a["slug"]]
+    ah = ahorro_anual(a, precio_kwh)
+    ahorro_txt = f'Ahorras ~{eur(ah, 0)}/año' if ah >= 1 else f'Ahorra {e["ahorro"] * 100:.0f} %'
+    if grande:
+        titulo = "🏆 Alternativa que gasta menos" if e.get("alt") else "🏆 La opción que menos gasta"
+    else:
+        titulo = ("En vez de " if e.get("alt") else "") + cap(a["nombre"])
+    return (f'<div class="eco{" eco-grande" if grande else ""}"><span class="i">{ico(a["slug"])}</span>'
+            f'<div class="eco-txt"><small>{titulo}</small>'
+            f'<strong>{e["que"]}</strong><span class="ahorro">💚 {ahorro_txt}</span></div>'
+            f'{btn_amazon(e["q"])}</div>')
+
+
+def bloque_gadgets(n: int = 8) -> str:
+    items = "".join(f'<a class="gadget" href="{amazon(q)}" rel="sponsored nofollow noopener" target="_blank"><span class="i">{i}</span>'
+                    f'<strong>{t}</strong><small>{d}</small><em>Ver en Amazon →</em></a>' for i, t, d, q in GADGETS[:n])
+    return f'<h2>🛒 Pequeñas compras que ahorran</h2><div class="rejilla gadgets">{items}</div>'
+
+
+def faq_html(faq: list) -> str:
+    return ('<details class="card plegable"><summary>❓ Preguntas frecuentes</summary>'
+            + "".join(f"<h3>{esc(q)}</h3><p>{esc(r)}</p>" for q, r in faq) + "</details>")
+
+
+def faq_ld(faq: list) -> dict:
+    return {"@context": "https://schema.org", "@type": "FAQPage",
+            "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": r}} for q, r in faq]}
+
+
+def top_eco(precio_kwh: float, n: int) -> list:
+    return sorted(APARATOS, key=lambda a: -ahorro_anual(a, precio_kwh))[:n]
 
 
 # --------------------------------------------------------------------------- páginas
-def pagina_dia(ruta: str, fecha: str, precios: list, titulo: str, h1: str, intro: str, extra: str = "", jsonld=None):
+def pagina_dia(ruta: str, fecha: str, precios: list, titulo: str, h1: str, extra: str = "", jsonld=None):
     r = resumen(precios)
     pm = kwh(r["media"]) * IMP
+    destacados = ["calefactor", "radiador-de-aceite", "bomba-de-calor", "manta-electrica", "lavadora", "secadora", "horno", "termo-electrico"]
     cuerpo = f"""
-<section class="hero">
-<p class="fecha">{fecha_larga(fecha).capitalize()}</p>
+<section class="hero" data-fecha="{fecha}">
+<p class="fecha">{cap(fecha_larga(fecha))}</p>
 <h1>{h1}</h1>
-<p class="lead">{intro}</p>
-{tarjetas_resumen(precios)}
+<div class="hero-precio"><strong class="ahora-precio">{dec(pm, 3)}</strong><span>€/kWh <em class="ahora-lab">media del día</em></span></div>
+<div class="chips">
+<span class="chip bajo">🟢 Más barata <b>{r['hmin']}–{(r['hmin'] + 1) % 24} h</b></span>
+<span class="chip alto">🔴 Más cara <b>{r['hmax']}–{(r['hmax'] + 1) % 24} h</b></span>
+</div>
 </section>
 {grafico(precios, fecha)}
-<p class="ahora-txt" data-fecha="{fecha}" hidden></p>
-<h2>Cuándo poner los electrodomésticos</h2>
-<p>Las franjas más baratas del día para los aparatos que puedes programar:</p>
+<h2>🕑 Mejor hora para…</h2>
 {bloque_mejores_horas(precios)}
-<h2>¿Cuánto cuesta encender cada aparato?</h2>
-<p>Con el precio medio de este día ({dec(pm, 3)} €/kWh con impuestos):</p>
-{bloque_ahora(pm, ["calefactor", "radiador-de-aceite", "bomba-de-calor", "manta-electrica", "lavadora", "secadora", "horno", "termo-electrico"])}
-<p><a href="{url('/cuanto-consume/')}">Ver los {len(APARATOS)} aparatos →</a></p>
-{extra}
-<h2>Precio de la luz hora a hora</h2>
+<h2>💶 Lo que cuesta encender…</h2>
+<div class="rejilla">{''.join(tile_aparato(next(a for a in APARATOS if a['slug'] == s), pm) for s in destacados)}</div>
+<p class="mas"><a href="{url('/cuanto-consume/')}">Ver los {len(APARATOS)} aparatos →</a></p>
+<h2>🏆 Cambia y ahorra</h2>
+<div class="lista-eco">{''.join(tarjeta_eco(a, pm) for a in top_eco(pm, 4))}</div>
+<p class="mas"><a href="{url('/electrodomesticos-que-menos-gastan/')}">Ver todos los que menos gastan →</a></p>
+{bloque_gadgets(4)}
 {tabla_horas(precios, fecha)}
+{extra}
 """
-    pagina(ruta, titulo, f"Precio de la luz PVPC el {fecha_larga(fecha)}: media {dec(kwh(r['media']), 4)} €/kWh. Hora más barata {franja(r['hmin'])}, más cara {franja(r['hmax'])}. Cuánto cuesta cada aparato.",
+    pagina(ruta, titulo, f"Precio de la luz el {fecha_larga(fecha)}: media {dec(pm, 3)} €/kWh con impuestos. Hora más barata {franja(r['hmin'])}, más cara {franja(r['hmax'])}. Cuánto cuesta cada aparato.",
            cuerpo, jsonld)
 
 
@@ -340,246 +379,231 @@ def generar_paginas(datos: dict):
     fechas = sorted(datos)
     if not fechas:
         raise SystemExit("No hay datos de precios")
-    f_hoy = hoy if hoy in datos else max(f for f in fechas if f <= hoy) if any(f <= hoy for f in fechas) else fechas[-1]
+    pasadas = [f for f in fechas if f <= hoy]
+    f_hoy = hoy if hoy in datos else (pasadas[-1] if pasadas else fechas[-1])
     p_hoy = datos[f_hoy]
     precio_ref = kwh(resumen(p_hoy)["media"]) * IMP
-    aviso_hoy = "" if f_hoy == hoy else f'<p class="aviso">Todavía no tenemos los datos de hoy; mostramos los del {fecha_larga(f_hoy)}.</p>'
 
-    # --- portada
+    rh = resumen(p_hoy)
     faq_home = [
-        ("¿A qué hora es más barata la luz hoy?", f"Hoy, {fecha_larga(f_hoy)}, la hora más barata es de {franja(resumen(p_hoy)['hmin'])}, a {dec(kwh(resumen(p_hoy)['pmin']), 4)} €/kWh sin impuestos."),
-        ("¿Estos precios valen para mi tarifa?", "Son los precios de la tarifa regulada PVPC (2.0TD), que cambia cada hora. Si tienes una tarifa de mercado libre con precio fijo, pagas siempre lo mismo y la hora no importa, salvo que tengas discriminación horaria."),
-        ("¿Cuándo se publica el precio de mañana?", "Red Eléctrica publica el precio del día siguiente hacia las 20:30. Esta web se actualiza sola poco después."),
+        ("¿A qué hora es más barata la luz hoy?", f"Hoy, {fecha_larga(f_hoy)}, la hora más barata es de {franja(rh['hmin'])}, a {dec(kwh(rh['pmin']) * IMP, 3)} €/kWh con impuestos."),
+        ("¿Estos precios valen para mi tarifa?", "Son los precios de la tarifa regulada PVPC (2.0TD), que cambia cada hora. Con una tarifa fija de mercado libre pagas siempre lo mismo, salvo que tenga discriminación horaria."),
+        ("¿Cuándo se publica el precio de mañana?", "Red Eléctrica lo publica hacia las 20:30. Esta web se actualiza sola poco después."),
     ]
-    pagina_dia("/", f_hoy, p_hoy,
-               f"Precio de la luz hoy {fecha_corta(f_hoy)} por horas y cuánto gasta cada aparato | {NOMBRE}",
-               "Precio de la luz hoy, hora a hora",
-               "Consulta cuándo es más barata la luz, a qué hora poner la lavadora y cuánto te cuesta de verdad encender la calefacción, el horno o la secadora con el precio de hoy.",
-               aviso_hoy + faq_html(faq_home) + caja_amazon("enchufe inteligente programable consumo", "Un enchufe inteligente con medidor de consumo te deja programar el termo o la lavadora en las horas baratas y ver cuánto gasta cada aparato de verdad."),
+    pagina_dia("/", f_hoy, p_hoy, f"Precio de la luz hoy {fecha_corta(f_hoy)} por horas y cuánto gasta cada aparato | {NOMBRE}",
+               "Precio de la luz hoy", faq_html(faq_home),
                jsonld=[{"@context": "https://schema.org", "@type": "WebSite", "name": NOMBRE, "url": SITE_URL + "/", "inLanguage": "es-ES"}, faq_ld(faq_home)])
-    hoy_alias = f_hoy
 
-    # --- mañana
     if manana in datos:
-        pagina_dia("/precio-luz-manana/", manana, datos[manana],
-                   f"Precio de la luz mañana {fecha_corta(manana)} por horas | {NOMBRE}",
-                   "Precio de la luz mañana, hora a hora",
-                   "Planifica mañana: las horas más baratas para poner la lavadora, el lavavajillas o cargar el coche, y cuánto te costará cada aparato.")
+        pagina_dia("/precio-luz-manana/", manana, datos[manana], f"Precio de la luz mañana {fecha_corta(manana)} por horas | {NOMBRE}",
+                   "Precio de la luz mañana")
     else:
         pagina("/precio-luz-manana/", f"Precio de la luz mañana por horas | {NOMBRE}",
                "Precio de la luz PVPC de mañana hora a hora. Se publica cada día hacia las 20:30.",
                f"""<section class="hero"><h1>Precio de la luz mañana</h1>
-<p class="lead">Red Eléctrica publica los precios de mañana cada día hacia las <strong>20:30</strong>. Esta página se actualiza sola en cuanto salen.</p>
+<p class="sub">⏰ Sale cada día hacia las <b>20:30</b>. Esta página se actualiza sola.</p>
 <p><a class="btn" href="{url('/')}">Ver el precio de hoy →</a></p></section>""")
 
-    # --- histórico
     filas = []
     for f in sorted(fechas, reverse=True):
         r = resumen(datos[f])
         ruta = f"/precio-luz/{f}/"
         pagina_dia(ruta, f, datos[f], f"Precio de la luz el {fecha_larga(f)} por horas | {NOMBRE}",
-                   f"Precio de la luz el {fecha_corta(f)} de {f[:4]}",
-                   f"Precio PVPC hora a hora del {fecha_larga(f)}, con la hora más barata y la más cara del día.")
-        filas.append(f'<tr><td><a href="{url(ruta)}">{fecha_larga(f).capitalize()}</a></td><td>{dec(kwh(r["media"]), 4)}</td>'
-                     f'<td>{franja(r["hmin"])}</td><td>{franja(r["hmax"])}</td></tr>')
+                   f"Precio de la luz el {fecha_corta(f)} de {f[:4]}")
+        filas.append(f'<tr><td><a href="{url(ruta)}">{cap(fecha_larga(f))}</a></td><td>{dec(kwh(r["media"]) * IMP, 3)}</td>'
+                     f'<td>{r["hmin"]}–{(r["hmin"] + 1) % 24} h</td><td>{r["hmax"]}–{(r["hmax"] + 1) % 24} h</td></tr>')
     pagina("/precio-luz/", f"Histórico del precio de la luz por días | {NOMBRE}",
            "Precio medio de la luz PVPC de cada día, con la hora más barata y la más cara.",
-           f"""<h1>Histórico del precio de la luz</h1><p class="lead">Precio PVPC sin impuestos de cada día. Pulsa en un día para verlo hora a hora.</p>
-<table class="horas"><thead><tr><th>Día</th><th>Media €/kWh</th><th>Más barata</th><th>Más cara</th></tr></thead><tbody>{''.join(filas)}</tbody></table>""")
+           f"""<section class="hero"><h1>📈 Histórico</h1><p class="sub">Precio medio de cada día, con impuestos.</p></section>
+<div class="card"><table class="horas"><thead><tr><th>Día</th><th>€/kWh</th><th>🟢 Barata</th><th>🔴 Cara</th></tr></thead><tbody>{''.join(filas)}</tbody></table></div>""")
 
-    # --- aparatos
     generar_aparatos(p_hoy, f_hoy, precio_ref)
-    generar_calculadora(precio_ref, f_hoy)
-    generar_calefaccion(precio_ref, f_hoy)
+    generar_ranking(precio_ref)
+    generar_calculadora(precio_ref)
+    generar_calefaccion(precio_ref)
     generar_legal()
 
-    # --- 404, robots, sitemap, datos para el JS
     pagina("/404.html", f"Página no encontrada | {NOMBRE}", "Página no encontrada",
-           f'<h1>No encontramos esa página</h1><p><a class="btn" href="{url("/")}">Ir al precio de la luz de hoy</a></p>')
+           f'<section class="hero"><h1>🤷 No encontramos esa página</h1><p><a class="btn" href="{url("/")}">Ir al precio de hoy</a></p></section>')
     SITEMAP.remove(f"{SITE_URL}/404.html")
     (DIST / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {SITE_URL}/sitemap.xml\n", encoding="utf-8")
     hoy_iso = dt.date.today().isoformat()
     (DIST / "sitemap.xml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
         + "".join(f"<url><loc>{u}</loc><lastmod>{hoy_iso}</lastmod></url>\n" for u in SITEMAP) + "</urlset>\n", encoding="utf-8")
-    (DIST / "static" / "precios.json").write_text(json.dumps({"hoy": hoy_alias, "precios": {f: datos[f] for f in fechas[-3:]}, "imp": IMP}), encoding="utf-8")
     (DIST / ".nojekyll").write_text("")
-    print(f"Generadas {len(SITEMAP)} páginas en {DIST}")
+    print(f"Generadas {len(SITEMAP)} paginas en {DIST}")
 
 
-def faq_html(faq: list) -> str:
-    return "<h2>Preguntas frecuentes</h2>" + "".join(f"<details><summary>{esc(q)}</summary><p>{esc(r)}</p></details>" for q, r in faq)
-
-
-def faq_ld(faq: list) -> dict:
-    return {"@context": "https://schema.org", "@type": "FAQPage",
-            "mainEntity": [{"@type": "Question", "name": q, "acceptedAnswer": {"@type": "Answer", "text": r}} for q, r in faq]}
+def form_calc(a: dict, precio_ref: float, fijo: float, barato: float) -> str:
+    if a["modo"] == "hora":
+        campos = (f'<label>⚡ Vatios<input name="w" type="number" min="1" value="{a["w"]}"></label>'
+                  f'<label>⏱️ Horas/día<input name="horas" type="number" min="0" step="0.25" value="{a["horas"]}"></label>'
+                  f'<input name="factor" type="hidden" value="{a["factor"] * 100:.0f}">')
+    elif a["modo"] == "uso":
+        campos = (f'<label>⚡ kWh/{a["uso"]}<input name="kwh" type="number" min="0" step="0.01" value="{a["kwh_uso"]}"></label>'
+                  f'<label>🔁 Veces/semana<input name="usos" type="number" min="0" value="{a["usos_semana"]}"></label>')
+    else:
+        campos = f'<label>⚡ kWh/día<input name="kwh" type="number" min="0" step="0.05" value="{a["kwh_dia"]}"></label>'
+    return (f'<form class="card calc" data-modo="{a["modo"]}" onsubmit="return false"><div class="campos">{campos}'
+            f'<label>💶 €/kWh<input name="precio" type="number" min="0" step="0.001" value="{precio_ref:.4f}"></label></div>'
+            f'<div class="preset"><button type="button" data-precio="{precio_ref:.4f}">PVPC hoy</button><button type="button" data-precio="{fijo:.4f}">Tarifa fija</button><button type="button" data-precio="{barato:.4f}">Hora barata</button></div>'
+            '<output class="res"></output></form>')
 
 
 def generar_aparatos(p_hoy: list, f_hoy: str, precio_ref: float):
     fijo = TARIFA_FIJA * IMP
     r = resumen(p_hoy)
-    barato, caro = kwh(r["pmin"]) * IMP, kwh(r["pmax"]) * IMP
-    tarjetas = {c: [] for c in CATEGORIAS}
+    barato = kwh(r["pmin"]) * IMP
     for a in APARATOS:
         nombre, art = a["nombre"], a["art"]
-        Nombre = nombre[0].upper() + nombre[1:]
         c_ref, lab = coste_unidad(a, precio_ref)
         c_fijo, _ = coste_unidad(a, fijo)
-        c_bar, _ = coste_unidad(a, barato)
-        c_car, _ = coste_unidad(a, caro)
         mes_ref, mes_fijo = coste_mes(a, precio_ref), coste_mes(a, fijo)
         ruta = f"/cuanto-consume/{a['slug']}/"
-        tarjetas[a["cat"]].append(f'<a class="ap" href="{url(ruta)}"><span>{Nombre}</span><strong>{eur(c_ref, 2 if c_ref >= 0.1 else 3)}</strong><small>por {lab}</small></a>')
-
+        lab_c = lab.replace("hora de uso", "hora")
         if a["modo"] == "hora":
-            consumo_txt = (f"{art.capitalize()} {nombre} tiene una potencia típica de <strong>{a['w']:,} W</strong>".replace(",", ".")
-                           + (f", aunque con termostato funciona de media alrededor del {a['factor'] * 100:.0f} % del tiempo: unos <strong>{dec(a['w'] * a['factor'] / 1000, 2)} kWh por hora</strong>." if a["factor"] < 1 else f": consume <strong>{dec(a['w'] / 1000, 2)} kWh por cada hora</strong> encendido."))
-            tabla_filas = "".join(
-                f"<tr><td>{h} h/día</td><td>{eur(a['w'] / 1000 * a['factor'] * h * 30 * precio_ref)}</td><td>{eur(a['w'] / 1000 * a['factor'] * h * 30 * fijo)}</td></tr>"
-                for h in ([0.25, 0.5, 1, 2] if a["horas"] < 1 else [1, 2, 4, 6, 8]))
-            calc = (f'<form class="calc" data-modo="hora" onsubmit="return false"><div class="campos">'
-                    f'<label>Potencia (W)<input name="w" type="number" min="1" value="{a["w"]}"></label>'
-                    f'<label>% del tiempo funcionando<input name="factor" type="number" min="1" max="100" value="{a["factor"] * 100:.0f}"></label>'
-                    f'<label>Horas al día<input name="horas" type="number" min="0" step="0.25" value="{a["horas"]}"></label>')
+            kwh_txt, kwh_lab = dec(a["w"] * a["factor"] / 1000, 2), "kWh/hora"
+            filas = [(f"{h} h/día", a["w"] / 1000 * a["factor"] * h * 30) for h in ([0.25, 0.5, 1, 2] if a["horas"] < 1 else [1, 2, 4, 6, 8])]
         elif a["modo"] == "uso":
-            consumo_txt = f"Cada {a['uso']} con {art} {nombre} consume de media unos <strong>{str(a['kwh_uso']).replace('.', ',')} kWh</strong>."
-            tabla_filas = "".join(
-                f"<tr><td>{n} a la semana</td><td>{eur(a['kwh_uso'] * n * 30 / 7 * precio_ref)}</td><td>{eur(a['kwh_uso'] * n * 30 / 7 * fijo)}</td></tr>"
-                for n in [1, 3, 5, 7, 14])
-            calc = (f'<form class="calc" data-modo="uso" onsubmit="return false"><div class="campos">'
-                    f'<label>kWh por {a["uso"]}<input name="kwh" type="number" min="0" step="0.01" value="{a["kwh_uso"]}"></label>'
-                    f'<label>Usos a la semana<input name="usos" type="number" min="0" value="{a["usos_semana"]}"></label>')
+            kwh_txt, kwh_lab = dec(a["kwh_uso"], 2), f"kWh/{a['uso']}"
+            filas = [(f"{n}/semana", a["kwh_uso"] * n * 30 / 7) for n in [1, 3, 5, 7, 14]]
         else:
-            consumo_txt = f"{art.capitalize()} {nombre} consume de media unos <strong>{str(a['kwh_dia']).replace('.', ',')} kWh al día</strong> ({a['kwh_dia'] * 365:.0f} kWh al año)."
-            tabla_filas = "".join(
-                f"<tr><td>{k} kWh/día</td><td>{eur(k * 30 * precio_ref)}</td><td>{eur(k * 30 * fijo)}</td></tr>" for k in [0.3, 0.5, 0.8, 1.2, 2])
-            calc = (f'<form class="calc" data-modo="dia" onsubmit="return false"><div class="campos">'
-                    f'<label>kWh al día<input name="kwh" type="number" min="0" step="0.05" value="{a["kwh_dia"]}"></label>')
-        calc += (f'<label>Precio €/kWh<input name="precio" type="number" min="0" step="0.001" value="{precio_ref:.4f}"></label></div>'
-                 f'<div class="preset"><button type="button" data-precio="{precio_ref:.3f}">PVPC hoy</button><button type="button" data-precio="{fijo:.3f}">Tarifa fija típica</button><button type="button" data-precio="{barato:.3f}">Hora más barata hoy</button></div>'
-                 '<output class="res"></output></form>')
+            kwh_txt, kwh_lab = dec(a["kwh_dia"], 2), "kWh/día"
+            filas = [(f"{k} kWh/día", k * 30) for k in [0.3, 0.5, 0.8, 1.2, 2]]
+        tabla = "".join(f"<tr><td>{t}</td><td>{eur(k * precio_ref)}</td><td>{eur(k * fijo)}</td></tr>" for t, k in filas)
 
-        desplazable = ""
+        hora_chip = ""
         if a.get("desplazable"):
             n = DURACION.get(a["slug"], 2)
             h, m = mejor_ventana(p_hoy, n)
-            desplazable = (f"<h2>La mejor hora para usar {art} {nombre} hoy</h2><p>Con el PVPC, hoy {fecha_larga(f_hoy)} la franja de {n} horas más barata es "
-                           f"<strong>de {franja(h, n)}</strong>, a una media de {dec(kwh(m) * IMP, 3)} €/kWh con impuestos. "
-                           f"<a href='{url('/')}'>Ver todas las horas de hoy</a>.</p>")
+            hora_chip = f'<a class="chip bajo grande" href="{url("/")}">🕑 Hoy, mejor de <b>{h} a {(h + n) % 24} h</b> · {eur(coste_unidad(a, kwh(m) * IMP)[0], 3)}/{lab_c}</a>'
 
         faq = [
             (f"¿Cuánto cuesta {'una hora de ' + nombre if a['modo'] == 'hora' else 'cada ' + lab + ' de ' + nombre if a['modo'] == 'uso' else 'al día ' + art + ' ' + nombre}?",
-             f"Con el precio medio de la luz PVPC de hoy ({dec(precio_ref, 3)} €/kWh con impuestos) cuesta unos {eur(c_ref, 3)}. Con una tarifa fija típica de {dec(fijo, 3)} €/kWh, unos {eur(c_fijo, 3)}."),
+             f"Con el precio medio PVPC de hoy ({dec(precio_ref, 3)} €/kWh con impuestos) unos {eur(c_ref, 3)}; con una tarifa fija típica ({dec(fijo, 3)} €/kWh), unos {eur(c_fijo, 3)}."),
             (f"¿Cuánto gasta al mes {art} {nombre}?",
              f"Con un uso típico de {uso_tipico(a)}, unos {eur(mes_ref)} al mes con el PVPC de hoy o {eur(mes_fijo)} con una tarifa fija típica."),
+            (f"¿Qué {nombre} gasta menos?", f"{ECO[a['slug']]['que']}. Puede ahorrar alrededor de un {ECO[a['slug']]['ahorro'] * 100:.0f} % frente a un modelo corriente o antiguo."),
         ]
-        if a["modo"] == "hora":
-            faq.append((f"¿Cuántos kWh consume {art} {nombre}?",
-                        f"Unos {dec(a['w'] * a['factor'] / 1000, 2)} kWh por hora de uso real, con una potencia nominal de {a['w']} W."))
+        mismos = [x for x in APARATOS if x["cat"] == a["cat"] and x is not a]
+        otros = (mismos + [x for x in APARATOS if x["cat"] != a["cat"]])[:6]
         cuerpo = f"""
 <p class="miga"><a href="{url('/cuanto-consume/')}">Aparatos</a> › {a['cat']}</p>
-<section class="hero">
-<h1>¿Cuánto consume {art} {nombre}?</h1>
-<p class="lead">{a['intro']}</p>
-<div class="tarjetas">
-<div class="t"><span>Por {lab}, PVPC hoy</span><strong>{eur(c_ref, 3)}</strong><small>{dec(precio_ref, 3)} €/kWh con impuestos</small></div>
-<div class="t"><span>Al mes (uso típico)</span><strong>{eur(mes_ref)}</strong><small>{uso_tipico(a)}</small></div>
-<div class="t"><span>Por {lab}, tarifa fija</span><strong>{eur(c_fijo, 3)}</strong><small>{dec(fijo, 3)} €/kWh con impuestos</small></div>
-</div>
+<section class="hero hero-ap">
+<span class="i-grande">{ico(a['slug'])}</span>
+<div><h1>¿Cuánto gasta {art} {nombre}?</h1><p class="sub">{a['intro']}</p></div>
 </section>
-<h2>Calcula tu gasto</h2>
-<p>Cambia los datos por los de tu aparato (la potencia viene en la etiqueta o en el manual) y por el precio de tu factura.</p>
-{calc}
-<h2>Consumo {'de ' + art if art == 'un' else 'de ' + art} {nombre}</h2>
-<p>{consumo_txt}</p>
-<p>La hora en que lo uses importa si tienes el PVPC: hoy, en la hora más barata cuesta <strong>{eur(c_bar, 3)}</strong> por {lab} y en la más cara <strong>{eur(c_car, 3)}</strong>.</p>
-<table class="horas"><thead><tr><th>Uso</th><th>Al mes (PVPC hoy)</th><th>Al mes (tarifa fija)</th></tr></thead><tbody>{tabla_filas}</tbody></table>
-{desplazable}
-<h2>Cómo gastar menos</h2>
-<ul>{''.join(f'<li>{c}</li>' for c in a['consejos'])}</ul>
-{caja_amazon(a['amazon'], f"¿Buscas {art} {nombre} que gaste menos? Fíjate en la etiqueta energética y en el consumo en kWh que indica el fabricante.")}
+<div class="stats">
+<div class="stat"><span>💶 Por {lab_c} hoy</span><strong>{eur(c_ref, 3)}</strong></div>
+<div class="stat"><span>📆 Al mes</span><strong>{eur(mes_ref)}</strong><small>{uso_tipico(a)}</small></div>
+<div class="stat"><span>⚡ Consumo</span><strong>{kwh_txt}</strong><small>{kwh_lab}</small></div>
+</div>
+{hora_chip}
+{tarjeta_eco(a, precio_ref, grande=True)}
+<h2>🧮 Calcula el tuyo</h2>
+{form_calc(a, precio_ref, fijo, barato)}
+<h2>💡 Trucos para gastar menos</h2>
+<ul class="trucos">{''.join(f'<li>{c}</li>' for c in a['consejos'])}</ul>
+{bloque_gadgets(4)}
+<details class="card plegable"><summary>📊 Gasto al mes según el uso</summary>
+<table class="horas"><thead><tr><th>Uso</th><th>PVPC hoy</th><th>Tarifa fija</th></tr></thead><tbody>{tabla}</tbody></table></details>
 {faq_html(faq)}
 <h2>Otros aparatos</h2>
-<div class="rejilla">{''.join(otros(a))}</div>
+<div class="rejilla">{''.join(tile_aparato(x, precio_ref) for x in otros)}</div>
 """
-        pagina(ruta, f"¿Cuánto consume {art} {nombre}? Coste por {lab} y al mes hoy | {NOMBRE}",
-               f"Cuánto gasta {art} {nombre}: {eur(c_ref, 3)} por {lab} con el precio de la luz de hoy y unos {eur(mes_ref)} al mes. Calculadora con tu potencia y tu tarifa.",
+        pagina(ruta, f"¿Cuánto gasta {art} {nombre}? Coste por {lab} hoy y cuál gasta menos | {NOMBRE}",
+               f"{cap(art)} {nombre} cuesta {eur(c_ref, 3)} por {lab} con la luz de hoy (~{eur(mes_ref)}/mes). Calculadora y modelos que gastan menos.",
                cuerpo, faq_ld(faq))
 
-    secciones = "".join(f"<h2>{c}</h2><div class='rejilla'>{''.join(t)}</div>" for c, t in tarjetas.items() if t)
-    pagina("/cuanto-consume/", f"Cuánto consume cada electrodoméstico (coste actualizado hoy) | {NOMBRE}",
+    secciones = "".join(
+        f"<h2>{c}</h2><div class='rejilla'>{''.join(tile_aparato(a, precio_ref) for a in APARATOS if a['cat'] == c)}</div>"
+        for c in CATEGORIAS if any(a["cat"] == c for a in APARATOS))
+    pagina("/cuanto-consume/", f"Cuánto gasta cada electrodoméstico (precio de hoy) | {NOMBRE}",
            "Lo que cuesta usar la calefacción, la lavadora, la secadora, el horno o la nevera con el precio de la luz de hoy.",
-           f"<h1>¿Cuánto consume cada aparato?</h1><p class='lead'>Coste con el precio medio PVPC de hoy ({dec(precio_ref, 3)} €/kWh con impuestos). Pulsa en un aparato para calcularlo con tus datos.</p>{secciones}")
+           f"<section class='hero'><h1>🔌 ¿Cuánto gasta cada aparato?</h1><p class='sub'>Con el precio de hoy: {dec(precio_ref, 3)} €/kWh</p></section>{secciones}")
 
 
-def otros(a: dict) -> list:
-    mismos = [x for x in APARATOS if x["cat"] == a["cat"] and x is not a]
-    resto = [x for x in APARATOS if x["cat"] != a["cat"]]
-    sel = (mismos + resto)[:6]
-    return [f'<a class="ap" href="{url("/cuanto-consume/" + x["slug"] + "/")}"><span>{x["nombre"][0].upper() + x["nombre"][1:]}</span></a>' for x in sel]
-
-
-def generar_calculadora(precio_ref: float, f_hoy: str):
-    fijo = TARIFA_FIJA * IMP
-    opciones = "".join(f'<option value="{a["w"]}">{a["nombre"]} ({a["w"]} W)</option>' for a in APARATOS if a["modo"] == "hora")
+def generar_ranking(precio_ref: float):
+    orden = sorted(APARATOS, key=lambda a: -ahorro_anual(a, precio_ref))
+    total = sum(ahorro_anual(a, precio_ref) for a in orden[:8])
+    faq = [("¿Qué electrodomésticos gastan más luz?", "La calefacción eléctrica, el termo, la secadora, el horno y la nevera (por estar siempre encendida)."),
+           ("¿Qué electrodoméstico conviene cambiar primero?", f"El que más ahorro da al año: con los precios de hoy, {orden[0]['nombre']} ({ECO[orden[0]['slug']]['que'].lower()}).")]
     cuerpo = f"""
-<section class="hero"><h1>Calculadora de consumo eléctrico</h1>
-<p class="lead">Calcula cuánto te cuesta cualquier aparato por hora, al día, al mes y al año. Solo necesitas la potencia (en vatios, viene en la etiqueta) y las horas que lo usas.</p></section>
-<form class="calc" data-modo="hora" onsubmit="return false">
+<section class="hero"><h1>🏆 Electrodomésticos que menos gastan</h1>
+<p class="sub">Ordenados por lo que ahorras al año. Cambiando los 8 primeros: <b>~{eur(total, 0)}/año</b>.</p></section>
+<div class="lista-eco">{''.join(tarjeta_eco(a, precio_ref) for a in orden)}</div>
+<p class="nota">Ahorro estimado con un uso típico y el precio de la luz de hoy, frente a un modelo corriente o antiguo. Orientativo.</p>
+{bloque_gadgets(8)}
+{faq_html(faq)}
+"""
+    pagina("/electrodomesticos-que-menos-gastan/", f"Electrodomésticos que menos gastan: cuánto ahorras con cada uno | {NOMBRE}",
+           "Los electrodomésticos que menos luz gastan y cuánto ahorras al año con cada uno, con el precio de la luz de hoy.",
+           cuerpo, faq_ld(faq))
+
+
+def generar_calculadora(precio_ref: float):
+    fijo = TARIFA_FIJA * IMP
+    opciones = "".join(f'<option value="{a["w"]}">{ico(a["slug"])} {a["nombre"]} ({a["w"]} W)</option>' for a in APARATOS if a["modo"] == "hora")
+    cuerpo = f"""
+<section class="hero"><h1>🧮 Calculadora de consumo</h1><p class="sub">Vatios × horas × precio. Así de fácil.</p></section>
+<form class="card calc" data-modo="hora" onsubmit="return false">
 <div class="campos">
-<label>Aparato (opcional)<select name="preset"><option value="">— Elige uno o escribe la potencia —</option>{opciones}</select></label>
-<label>Potencia (W)<input name="w" type="number" min="1" value="1000"></label>
-<label>% del tiempo funcionando<input name="factor" type="number" min="1" max="100" value="100"></label>
-<label>Horas al día<input name="horas" type="number" min="0" step="0.25" value="3"></label>
-<label>Precio €/kWh<input name="precio" type="number" min="0" step="0.001" value="{precio_ref:.4f}"></label>
+<label>🔌 Aparato<select name="preset"><option value="">Elige uno…</option>{opciones}</select></label>
+<label>⚡ Vatios<input name="w" type="number" min="1" value="1000"></label>
+<label>⏱️ Horas/día<input name="horas" type="number" min="0" step="0.25" value="3"></label>
+<label>💶 €/kWh<input name="precio" type="number" min="0" step="0.001" value="{precio_ref:.4f}"></label>
+<input name="factor" type="hidden" value="100">
 </div>
-<div class="preset"><button type="button" data-precio="{precio_ref:.3f}">PVPC hoy</button><button type="button" data-precio="{fijo:.3f}">Tarifa fija típica</button></div>
+<div class="preset"><button type="button" data-precio="{precio_ref:.4f}">PVPC hoy</button><button type="button" data-precio="{fijo:.4f}">Tarifa fija</button></div>
 <output class="res"></output>
 </form>
-<h2>Cómo se calcula</h2>
-<p><strong>Coste = potencia (kW) × horas × precio del kWh.</strong> Un aparato de 2.000 W encendido una hora consume 2 kWh. Si el kWh te cuesta {dec(precio_ref, 3)} €, esa hora te cuesta {eur(2 * precio_ref)}.</p>
-<p>Los aparatos con termostato (radiadores, hornos, neveras) no funcionan a tope todo el tiempo: por eso puedes indicar el porcentaje del tiempo que funcionan de verdad. Si no lo sabes, un 60 % es una buena estimación para un radiador con termostato.</p>
-<p>¿De dónde sale el precio? El precio por defecto es la media de hoy de la tarifa regulada (PVPC) con impuestos. Si tienes una tarifa de mercado libre, mira en tu factura el precio del «término de energía» y súmale aproximadamente un 27 % de impuestos.</p>
-{caja_amazon("medidor consumo electrico enchufe", "¿No sabes cuánto gasta de verdad tu aparato? Un medidor de consumo de enchufe (unos 10-15 €) te dice los vatios y los kWh reales.")}
+<div class="card info"><span class="i">💡</span><p>Los vatios vienen en la etiqueta del aparato. Para saber el consumo <b>real</b>, usa un medidor de enchufe.</p>{btn_amazon("medidor consumo electrico enchufe")}</div>
+{bloque_gadgets(8)}
 """
     pagina("/calculadora-consumo-electrico/", f"Calculadora de consumo eléctrico: cuánto cuesta cada aparato | {NOMBRE}",
            "Calcula gratis lo que cuesta un electrodoméstico por hora, día, mes y año con el precio de la luz de hoy o el de tu tarifa.", cuerpo)
 
 
-def generar_calefaccion(precio_ref: float, f_hoy: str):
+SISTEMAS = [("❄️", "Bomba de calor", "termico/3", "aire acondicionado inverter bomba de calor"),
+            ("🔥", "Radiador de aceite", "termico", "radiador de aceite termostato"),
+            ("♨️", "Emisor térmico", "termico", "emisor termico programable"),
+            ("🌬️", "Calefactor", "termico", "calefactor ceramico termostato"),
+            ("🔆", "Estufa halógena", "directo", "estufa halogena"),
+            ("🛌", "Manta eléctrica", "manta", "manta electrica")]
+
+
+def generar_calefaccion(precio_ref: float):
     fijo = TARIFA_FIJA * IMP
+    filas = "".join(f'<div class="fila-cal" data-tipo="{t}"><span class="i">{i}</span><span class="nom">{n}</span><div class="pista"><div class="barra"></div></div>'
+                    f'<strong class="val">–</strong>{btn_amazon(q, "Amazon", "amz-mini")}</div>' for i, n, t, q in SISTEMAS)
     faq = [
-        ("¿Qué calefacción eléctrica gasta menos?", "La bomba de calor (aire acondicionado en modo calor), porque produce 3-4 kWh de calor por cada kWh de luz. Todos los radiadores, calefactores y emisores de resistencia producen 1 kWh de calor por cada kWh: cuestan lo mismo por grado de calor."),
-        ("¿Los radiadores de bajo consumo gastan menos?", "No producen más calor por euro. Lo que ahorran es gracias al termostato y la programación, que evitan que estén encendidos más tiempo del necesario. Un radiador de aceite con termostato y un emisor térmico con termostato gastan prácticamente lo mismo para calentar la misma habitación."),
-        ("¿Qué es lo más barato para no pasar frío?", "Calentar a la persona en lugar de toda la casa: una manta eléctrica de 100 W cuesta céntimos por noche. Para calentar la vivienda, una bomba de calor."),
+        ("¿Qué calefacción eléctrica gasta menos?", "La bomba de calor: da 3-4 kWh de calor por cada kWh de luz. Radiadores, calefactores y emisores dan 1 kWh por kWh: gastan lo mismo por grado de calor."),
+        ("¿Los radiadores de bajo consumo gastan menos?", "No producen más calor por euro. Ahorran por el termostato y la programación, que evitan tenerlos encendidos de más."),
+        ("¿Qué es lo más barato para no pasar frío?", "Calentarte a ti y no a toda la casa: una manta eléctrica de 100 W cuesta céntimos por noche."),
     ]
     cuerpo = f"""
-<section class="hero"><h1>¿Qué calefacción eléctrica gasta menos?</h1>
-<p class="lead">Compara cuánto te costaría calentar tu habitación con un radiador, un calefactor, un emisor térmico, una bomba de calor o una manta eléctrica, con el precio de la luz de hoy.</p></section>
-<form class="calc-cal" onsubmit="return false">
+<section class="hero"><h1>🔥 ¿Qué calefacción gasta menos?</h1><p class="sub">Pon tus metros y compara al momento.</p></section>
+<form class="card calc-cal" onsubmit="return false">
 <div class="campos">
-<label>Metros cuadrados<input name="m2" type="number" min="4" value="15"></label>
-<label>Aislamiento<select name="ais"><option value="60">Bueno (casa nueva)</option><option value="90" selected>Normal</option><option value="120">Malo (casa antigua)</option></select></label>
-<label>Horas al día<input name="horas" type="number" min="0" step="0.5" value="5"></label>
-<label>Precio €/kWh<input name="precio" type="number" min="0" step="0.001" value="{precio_ref:.4f}"></label>
+<label>📐 m²<input name="m2" type="number" min="4" value="15"></label>
+<label>🏠 Aislamiento<select name="ais"><option value="60">Bueno</option><option value="90" selected>Normal</option><option value="120">Malo</option></select></label>
+<label>⏱️ Horas/día<input name="horas" type="number" min="0" step="0.5" value="5"></label>
+<label>💶 €/kWh<input name="precio" type="number" min="0" step="0.001" value="{precio_ref:.4f}"></label>
 </div>
-<div class="preset"><button type="button" data-precio="{precio_ref:.3f}">PVPC hoy</button><button type="button" data-precio="{fijo:.3f}">Tarifa fija típica</button></div>
-<div class="comparativa"></div>
+<div class="preset"><button type="button" data-precio="{precio_ref:.4f}">PVPC hoy</button><button type="button" data-precio="{fijo:.4f}">Tarifa fija</button></div>
+<p class="cal-tit">Coste al mes</p>
+<div class="comparativa">{filas}</div>
 </form>
-<p class="nota">Estimación: la necesidad de calor se calcula como metros cuadrados × vatios por m² según el aislamiento, y se supone que, una vez caliente la habitación, el aparato funciona de media el 60 % del tiempo. La bomba de calor se calcula con un rendimiento (COP) de 3. La manta eléctrica no calienta la habitación, solo a la persona.</p>
-<h2>La verdad sobre los radiadores «de bajo consumo»</h2>
-<p>Un radiador de aceite, un calefactor, un emisor térmico y una estufa halógena tienen algo en común: son <strong>resistencias eléctricas</strong>. Todas convierten 1 kWh de electricidad en 1 kWh de calor, ni más ni menos. Por eso, para calentar la misma habitación a la misma temperatura, <strong>gastan lo mismo</strong>.</p>
-<p>Las diferencias reales están en otra parte:</p>
-<ul>
-<li><strong>Termostato y programación:</strong> evitan que el aparato esté encendido cuando no hace falta. Aquí está el ahorro de verdad.</li>
-<li><strong>Velocidad:</strong> el calefactor calienta en minutos (bueno para un rato); el radiador de aceite tarda pero conserva el calor.</li>
-<li><strong>Bomba de calor:</strong> es la única que «multiplica» la energía: saca calor del aire exterior y da 3-4 kWh de calor por cada kWh de luz. Por eso cuesta un tercio.</li>
-</ul>
-{caja_amazon("aire acondicionado portatil bomba de calor", "Si no puedes instalar un split, existen aires acondicionados portátiles con bomba de calor. Rinden menos que un split, pero más que una resistencia.")}
+<h2>🧠 En 3 claves</h2>
+<div class="rejilla claves">
+<div class="card clave"><span class="i">⚖️</span><b>Todas las resistencias gastan igual</b><small>Radiador, calefactor o emisor: 1 kWh de luz = 1 kWh de calor.</small></div>
+<div class="card clave"><span class="i">🌡️</span><b>El ahorro está en el termostato</b><small>Que se apague solo cuando llega a la temperatura.</small></div>
+<div class="card clave"><span class="i">❄️</span><b>La bomba de calor cuesta un tercio</b><small>Saca calor del aire de fuera: 3 kWh de calor por cada kWh.</small></div>
+</div>
+<div class="lista-eco">{''.join(tarjeta_eco(a, precio_ref) for a in APARATOS if a['cat'] == 'Calefacción')}</div>
+{bloque_gadgets(8)}
 {faq_html(faq)}
-<h2>Coste de cada aparato</h2>
-<div class="rejilla">{''.join(f'<a class="ap" href="{url("/cuanto-consume/" + a["slug"] + "/")}"><span>{a["nombre"][0].upper() + a["nombre"][1:]}</span><strong>{eur(coste_unidad(a, precio_ref)[0], 3)}</strong><small>por hora</small></a>' for a in APARATOS if a["cat"] == "Calefacción")}</div>
 """
     pagina("/que-calefaccion-gasta-menos/", f"¿Qué calefacción eléctrica gasta menos? Comparador con el precio de hoy | {NOMBRE}",
            "Compara lo que cuesta calentar tu casa con radiador de aceite, calefactor, emisor térmico, bomba de calor o manta eléctrica con el precio de la luz de hoy.",
@@ -587,17 +611,17 @@ def generar_calefaccion(precio_ref: float, f_hoy: str):
 
 
 def generar_legal():
-    cuerpo = f"""<h1>Aviso legal y privacidad</h1>
+    cuerpo = f"""<section class="hero"><h1>Aviso legal y privacidad</h1></section><div class="card texto">
 <h2>Qué es esta web</h2>
-<p>{NOMBRE} es una web informativa y gratuita que muestra el precio de la luz de la tarifa regulada (PVPC) y estima lo que cuesta usar cada aparato. Los cálculos son orientativos: el consumo real depende de cada aparato, de cómo se use y de tu tarifa. No sustituyen a tu factura ni a la información de tu comercializadora.</p>
+<p>{NOMBRE} es una web informativa y gratuita que muestra el precio de la luz de la tarifa regulada (PVPC) y estima lo que cuesta usar cada aparato. Los cálculos son orientativos: el consumo real depende de cada aparato, de cómo se use y de tu tarifa.</p>
 <h2>Fuente de los datos</h2>
-<p>Los precios proceden de la API pública de Red Eléctrica (REE), indicador «PVPC 2.0TD», y se actualizan automáticamente cada día. Los precios con impuestos se calculan añadiendo el impuesto especial sobre la electricidad (5,11 %) y el IVA (21 %).</p>
+<p>API pública de Red Eléctrica (REE), indicador «PVPC 2.0TD», actualizada automáticamente cada día. Los precios con impuestos añaden el impuesto especial sobre la electricidad (5,11 %) y el IVA (21 %).</p>
 <h2>Enlaces de afiliado</h2>
-<p>En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables. Algunos enlaces llevan a Amazon.es: si compras a través de ellos, Amazon nos paga una pequeña comisión sin que tú pagues más. Esto ayuda a mantener la web gratuita.</p>
+<p>En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables. Si compras a través de nuestros enlaces, Amazon nos paga una pequeña comisión sin que tú pagues más.</p>
 <h2>Privacidad y cookies</h2>
-<p>Esta web no usa cookies propias, no tiene formularios de registro y no recoge datos personales. Los cálculos se hacen en tu navegador. Si sigues un enlace a Amazon, Amazon puede usar sus propias cookies según su política de privacidad.</p>
-"""
-    pagina("/aviso-legal/", f"Aviso legal y privacidad | {NOMBRE}", f"Aviso legal, fuente de los datos y política de privacidad de {NOMBRE}.", cuerpo)
+<p>Esta web no usa cookies propias ni recoge datos personales. Los cálculos se hacen en tu navegador. Amazon puede usar sus propias cookies si sigues un enlace.</p>
+</div>"""
+    pagina("/aviso-legal/", f"Aviso legal y privacidad | {NOMBRE}", f"Aviso legal, fuente de los datos y privacidad de {NOMBRE}.", cuerpo)
 
 
 if __name__ == "__main__":
