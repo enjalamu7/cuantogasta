@@ -1,0 +1,54 @@
+name: Actualizar precios y publicar
+
+on:
+  schedule:
+    # Hora UTC. 19:45 y 20:30 UTC = 20:45 y 21:30 en España (invierno): salen los precios de mañana.
+    - cron: "45 19 * * *"
+    - cron: "30 20 * * *"
+    # 23:05 UTC = 00:05 en España: la portada pasa a mostrar el nuevo día.
+    - cron: "5 23 * * *"
+    - cron: "0 6 * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Descargar precios y generar la web
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://enjalamu7.github.io/cuantogasta' }}
+          AMAZON_TAG: ${{ vars.AMAZON_TAG || 'mamimami-21' }}
+        run: python generar.py
+      - name: Guardar los precios nuevos en el repositorio
+        run: |
+          git config user.name "cuantogasta-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add data/historico
+          git diff --cached --quiet || (git commit -m "Precios $(date -u +%F)" && git push)
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
