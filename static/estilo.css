@@ -58,12 +58,25 @@ h3{font-size:1rem;margin:1.2em 0 .2em}
 
 /* Gráfico */
 .grafico{margin-top:14px;padding:18px 14px 12px}
-.grafico svg{width:100%;height:auto;display:block}
+.grafico svg{width:100%;height:190px;display:block;touch-action:pan-y}
+.ejes{display:grid;grid-template-columns:repeat(24,1fr);font-size:.72rem;color:var(--muted);margin-top:6px}
+.ejes span{white-space:nowrap}
 .grafico text{font-size:11px;fill:var(--muted)}
-.b rect{transition:opacity .15s}
-.b.bajo rect{fill:var(--bajo)}.b.medio rect{fill:var(--medio)}.b.alto rect{fill:var(--alto)}
-.grafico svg:hover .b rect{opacity:.45}.grafico svg .b:hover rect{opacity:1}
-.b.ahora rect{stroke:var(--ink);stroke-width:3}
+.b{cursor:pointer;outline:none}
+.b .zona{fill:transparent}
+.b .barra-h{transition:opacity .15s}
+.b.bajo .barra-h{fill:var(--bajo)}.b.medio .barra-h{fill:var(--medio)}.b.alto .barra-h{fill:var(--alto)}
+.grafico svg:has(.sel) .b:not(.sel) .barra-h{opacity:.4}
+.b.sel .barra-h{stroke:var(--ink);stroke-width:2.5;vector-effect:non-scaling-stroke}
+
+.det{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;margin-bottom:12px;min-height:72px}
+.det-h{display:block;font-size:.85rem;color:var(--muted);font-weight:600}
+.det-p{font-size:2.2rem;font-weight:850;letter-spacing:-.04em;line-height:1.1;font-variant-numeric:tabular-nums;margin-right:6px}
+.det small{color:var(--muted);font-size:.85rem}
+.det-c{color:var(--ink)}
+.det-n{border-radius:999px;padding:5px 12px;font-size:.85rem;font-weight:700;white-space:nowrap}
+.det-n.bajo{background:#dcfce7;color:#166534}.det-n.medio{background:#fef3c7;color:#92400e}.det-n.alto{background:#fee2e2;color:#991b1b}
+.pista-txt{margin:6px 0 0;font-size:.8rem;color:var(--muted);text-align:center}
 .leyenda{display:flex;gap:4px;align-items:center;font-size:.8rem;color:var(--muted);margin-top:8px}
 .ley{width:10px;height:10px;border-radius:3px;margin-left:10px}
 .ley:first-child{margin-left:0}
@@ -190,19 +203,3 @@ footer p{margin:.4em 0}
   .info{flex-direction:column;align-items:flex-start}
 }
 
-/* Precio de cada hora */
-.horas-card{margin-top:14px}
-.horas-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
-.horas-cab h2{margin:0;font-size:1.1rem}
-.horas-cab h2 small{font-weight:500;color:var(--muted);font-size:.8rem}
-.horas-cab .preset{margin:0}
-.horas-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
-.h{border-radius:12px;padding:8px 6px;text-align:center;border:2px solid transparent}
-.h span{display:block;font-size:.72rem;color:var(--muted)}
-.h strong{font-size:1rem;font-variant-numeric:tabular-nums;font-weight:750}
-.h.bajo{background:#dcfce7}.h.bajo strong{color:#166534}
-.h.medio{background:#fef3c7}.h.medio strong{color:#92400e}
-.h.alto{background:#fee2e2}.h.alto strong{color:#991b1b}
-.h.ahora{border-color:var(--ink);box-shadow:0 4px 12px rgba(0,0,0,.12)}
-.h.ahora span::after{content:" · ahora";font-weight:700;color:var(--ink)}
-@media (max-width:640px){.horas-grid{grid-template-columns:repeat(4,1fr)}.h.ahora span::after{content:""}}

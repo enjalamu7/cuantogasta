@@ -219,7 +219,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <meta property="og:locale" content="es_ES">
 <meta name="theme-color" content="#0b1f1c">
 <link rel="icon" href="{url('/static/icono.svg')}" type="image/svg+xml">
-<link rel="stylesheet" href="{url('/static/estilo.css')}?v=13">
+<link rel="stylesheet" href="{url('/static/estilo.css')}?v=15">
 {ld}</head>
 <body>
 <header class="top"><div class="wrap top-in">
@@ -234,7 +234,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables.</p>
 <p><a href="{url('/precio-luz/')}">Histórico</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
 </div></footer>
-<script src="{url('/static/app.js')}?v=13" defer></script>
+<script src="{url('/static/app.js')}?v=15" defer></script>
 </body>
 </html>
 """
@@ -245,33 +245,34 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 
 
 # --------------------------------------------------------------------------- bloques
+NIVEL_TXT = {"bajo": "🟢 Barata", "medio": "🟠 Normal", "alto": "🔴 Cara"}
+
+
 def grafico(precios: list, fecha: str) -> str:
+    """Gráfico de barras: al tocar o pasar por una barra, el detalle de esa hora aparece arriba."""
     alto, ancho_barra, hueco = 150, 26, 6
     pmax = max(precios) * 1.05
     barras = []
     for h, p in enumerate(precios):
         x = h * (ancho_barra + hueco)
         alt = p / pmax * alto
+        nv = nivel(p, precios)
         barras.append(
-            f'<g class="b {nivel(p, precios)}" data-hora="{h}"><rect x="{x}" y="{alto - alt:.1f}" width="{ancho_barra}" height="{alt:.1f}" rx="6">'
-            f'<title>{franja(h)} · {dec(kwh(p) * IMP, 3)} €/kWh</title></rect>'
-            + (f'<text x="{x + ancho_barra / 2}" y="{alto + 18}" text-anchor="middle">{h}h</text>' if h % 3 == 0 else "") + '</g>')
+            f'<g class="b {nv}" data-hora="{h}" data-sin="{dec(kwh(p), 4)}" data-con="{dec(kwh(p) * IMP, 3)}" data-nivel="{nv}" tabindex="0" role="button" '
+            f'aria-label="{franja(h)}: {dec(kwh(p), 4)} €/kWh">'
+            f'<rect class="zona" x="{x - hueco / 2}" y="0" width="{ancho_barra + hueco}" height="{alto}"/>'
+            f'<rect class="barra-h" x="{x}" y="{alto - alt:.1f}" width="{ancho_barra}" height="{alt:.1f}" rx="6"/>'
+            + '</g>')
     ancho = len(precios) * (ancho_barra + hueco) - hueco
-    return (f'<div class="card grafico" data-fecha="{fecha}"><svg viewBox="0 0 {ancho} {alto + 24}" role="img" '
-            f'aria-label="Precio de la luz por horas el {fecha_larga(fecha)}">{"".join(barras)}</svg>'
-            f'<div class="leyenda"><span class="ley bajo"></span>Barata<span class="ley medio"></span>Normal<span class="ley alto"></span>Cara</div></div>')
-
-
-def rejilla_horas(precios: list, fecha: str) -> str:
-    celdas = "".join(
-        f'<div class="h {nivel(p, precios)}" data-hora="{h}" data-sin="{dec(kwh(p), 4)}" data-con="{dec(kwh(p) * IMP, 4)}">'
-        f'<span>{h:02d}–{(h + 1) % 24:02d} h</span><strong>{dec(kwh(p), 4)}</strong></div>' for h, p in enumerate(precios))
-    return (f'<div class="card horas-card"><div class="horas-cab"><h2>🕐 Precio cada hora <small>€/kWh</small></h2>'
-            '<div class="preset imp"><button type="button" class="on" data-ver="sin">Sin impuestos</button>'
-            '<button type="button" data-ver="con">Con impuestos</button></div></div>'
-            f'<div class="horas-grid" data-fecha="{fecha}">{celdas}</div>'
-            '<p class="nota">«Sin impuestos» es la cifra oficial de Red Eléctrica. «Con impuestos» añade el impuesto eléctrico (5,11 %) y el IVA (21 %); '
-            'no incluye término de potencia ni alquiler de contador.</p></div>')
+    hm = min(range(len(precios)), key=precios.__getitem__)
+    pm = precios[hm]
+    return (f'<div class="card grafico" data-fecha="{fecha}">'
+            f'<div class="det"><div><span class="det-h">{hm:02d}:00 – {(hm + 1) % 24:02d}:00</span>'
+            f'<strong class="det-p">{dec(kwh(pm), 4)}</strong><small>€/kWh · <b class="det-c">{dec(kwh(pm) * IMP, 3)}</b> € con impuestos</small></div>'
+            f'<span class="det-n {nivel(pm, precios)}">{NIVEL_TXT[nivel(pm, precios)]}</span></div>'
+            f'<svg viewBox="0 0 {ancho} {alto}" preserveAspectRatio="none" role="group" aria-label="Precio de la luz por horas el {fecha_larga(fecha)}">{"".join(barras)}</svg>'
+            f'<div class="ejes">{"".join(f'<span style="grid-column:{h + 1}">{h}h</span>' for h in range(0, len(precios), 3))}</div>'
+            '<p class="pista-txt">👆 Toca una barra para ver el precio de esa hora</p></div>')
 
 
 DURACION = {"lavadora": 2, "lavavajillas": 3, "secadora": 2, "termo-electrico": 3, "coche-electrico": 5}
@@ -353,7 +354,6 @@ def pagina_dia(ruta: str, fecha: str, precios: list, titulo: str, h1: str, extra
 </div>
 </section>
 {grafico(precios, fecha)}
-{rejilla_horas(precios, fecha)}
 <h2>🕑 Mejor hora para…</h2>
 {bloque_mejores_horas(precios)}
 <h2>💶 Lo que cuesta encender…</h2>

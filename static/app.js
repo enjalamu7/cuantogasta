@@ -7,26 +7,49 @@
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hour12: false })
     .formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
   var hoy = p.year + '-' + p.month + '-' + p.day, hora = parseInt(p.hour, 10) % 24;
-  document.querySelectorAll('[data-fecha="' + hoy + '"] [data-hora="' + hora + '"]').forEach(function (el) { el.classList.add('ahora'); });
+  var NIVEL = { bajo: '🟢 Barata', medio: '🟠 Normal', alto: '🔴 Cara' };
+
+  // ---- Gráfico: al tocar / pasar por una barra, su detalle aparece arriba
+  document.querySelectorAll('.grafico').forEach(function (g) {
+    var det = g.querySelector('.det'), barras = g.querySelectorAll('.b');
+    var elegir = function (b) {
+      barras.forEach(function (x) { x.classList.toggle('sel', x === b); });
+      var h = +b.dataset.hora, dos = function (n) { return (n < 10 ? '0' : '') + n; };
+      var esAhora = g.dataset.fecha === hoy && h === hora;
+      det.querySelector('.det-h').textContent = dos(h) + ':00 – ' + dos((h + 1) % 24) + ':00' + (esAhora ? ' · ahora' : '');
+      det.querySelector('.det-p').textContent = b.dataset.sin;
+      det.querySelector('.det-c').textContent = b.dataset.con;
+      var n = det.querySelector('.det-n'); n.className = 'det-n ' + b.dataset.nivel; n.textContent = NIVEL[b.dataset.nivel];
+    };
+    barras.forEach(function (b) {
+      b.addEventListener('click', function () { elegir(b); });
+      b.addEventListener('mouseenter', function () { elegir(b); });
+      b.addEventListener('focus', function () { elegir(b); });
+    });
+    // Deslizar el dedo o el ratón por el gráfico
+    var svg = g.querySelector('svg');
+    var porX = function (e) {
+      var r = svg.getBoundingClientRect(), i = Math.floor((e.clientX - r.left) / r.width * barras.length);
+      if (i >= 0 && i < barras.length) elegir(barras[i]);
+    };
+    svg.addEventListener('pointerdown', porX);
+    svg.addEventListener('pointermove', function (e) { if (e.pointerType !== 'mouse' || e.buttons === 0) porX(e); });
+    var actual = g.dataset.fecha === hoy && g.querySelector('.b[data-hora="' + hora + '"]');
+    if (actual) { actual.classList.add('ahora'); elegir(actual); }
+    else elegir(Array.prototype.reduce.call(barras, function (m, b) {
+      return parseFloat(b.dataset.sin.replace(',', '.')) < parseFloat(m.dataset.sin.replace(',', '.')) ? b : m; }));
+  });
+
+  // ---- Cabecera: precio de ahora
   var hero = document.querySelector('.hero[data-fecha="' + hoy + '"]');
-  var celda = document.querySelector('.horas-grid[data-fecha="' + hoy + '"] [data-hora="' + hora + '"]');
+  var celda = document.querySelector('.grafico[data-fecha="' + hoy + '"] .b[data-hora="' + hora + '"]');
   if (hero && celda) {
-    var nivel = ['bajo', 'medio', 'alto'].filter(function (n) { return celda.classList.contains(n); })[0] || 'medio';
+    var nivel = celda.dataset.nivel;
     hero.classList.add('nivel-' + nivel);
     hero.querySelector('.ahora-precio').textContent = celda.dataset.sin;
-    hero.querySelector('.ahora-imp').textContent = parseFloat(celda.dataset.con.replace(',', '.')).toFixed(3).replace('.', ',') + ' € con impuestos';
-    hero.querySelector('.ahora-lab').textContent = 'ahora (' + hora + '–' + ((hora + 1) % 24) + ' h) · ' +
-      { bajo: 'barata 🟢', medio: 'normal 🟠', alto: 'cara 🔴' }[nivel];
+    hero.querySelector('.ahora-imp').textContent = celda.dataset.con + ' € con impuestos';
+    hero.querySelector('.ahora-lab').textContent = 'ahora (' + hora + '–' + ((hora + 1) % 24) + ' h) · ' + NIVEL[nivel];
   }
-
-  // ---- Cuadrícula de horas: con / sin impuestos
-  document.querySelectorAll('.preset.imp button').forEach(function (b) {
-    b.addEventListener('click', function () {
-      var card = b.closest('.horas-card');
-      card.querySelectorAll('.preset.imp button').forEach(function (x) { x.classList.toggle('on', x === b); });
-      card.querySelectorAll('.h').forEach(function (c) { c.querySelector('strong').textContent = c.dataset[b.dataset.ver]; });
-    });
-  });
 
   // ---- Botones de precio
   document.querySelectorAll('.preset button[data-precio]').forEach(function (b) {
