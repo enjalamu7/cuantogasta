@@ -332,6 +332,8 @@ def generar_paginas(datos: dict):
         shutil.rmtree(DIST)
     DIST.mkdir()
     shutil.copytree(ESTATICOS, DIST / "static")
+    for f in (RAIZ / "raiz").glob("*"):
+        shutil.copy(f, DIST / f.name)
 
     ahora = dt.datetime.now(TZ)
     hoy, manana = ahora.date().isoformat(), (ahora.date() + dt.timedelta(days=1)).isoformat()
