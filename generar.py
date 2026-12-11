@@ -219,7 +219,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <meta property="og:locale" content="es_ES">
 <meta name="theme-color" content="#0b1f1c">
 <link rel="icon" href="{url('/static/icono.svg')}" type="image/svg+xml">
-<link rel="stylesheet" href="{url('/static/estilo.css')}?v=12">
+<link rel="stylesheet" href="{url('/static/estilo.css')}?v=13">
 {ld}</head>
 <body>
 <header class="top"><div class="wrap top-in">
@@ -234,7 +234,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables.</p>
 <p><a href="{url('/precio-luz/')}">Histórico</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
 </div></footer>
-<script src="{url('/static/app.js')}?v=12" defer></script>
+<script src="{url('/static/app.js')}?v=13" defer></script>
 </body>
 </html>
 """
@@ -262,13 +262,16 @@ def grafico(precios: list, fecha: str) -> str:
             f'<div class="leyenda"><span class="ley bajo"></span>Barata<span class="ley medio"></span>Normal<span class="ley alto"></span>Cara</div></div>')
 
 
-def tabla_horas(precios: list, fecha: str) -> str:
-    filas = "".join(f'<tr class="{nivel(p, precios)}" data-hora="{h}"><td>{franja(h)}</td>'
-                    f'<td>{dec(kwh(p) * IMP, 4)}</td><td>{dec(kwh(p), 4)}</td></tr>' for h, p in enumerate(precios))
-    return (f'<details class="card plegable"><summary>🕐 Ver las 24 horas</summary>'
-            f'<table class="horas" data-fecha="{fecha}"><thead><tr><th>Hora</th><th>€/kWh con impuestos</th><th>Sin impuestos</th></tr></thead>'
-            f'<tbody>{filas}</tbody></table>'
-            '<p class="nota">Con impuesto eléctrico (5,11 %) e IVA (21 %). No incluye término de potencia ni alquiler de contador.</p></details>')
+def rejilla_horas(precios: list, fecha: str) -> str:
+    celdas = "".join(
+        f'<div class="h {nivel(p, precios)}" data-hora="{h}" data-sin="{dec(kwh(p), 4)}" data-con="{dec(kwh(p) * IMP, 4)}">'
+        f'<span>{h:02d}–{(h + 1) % 24:02d} h</span><strong>{dec(kwh(p), 4)}</strong></div>' for h, p in enumerate(precios))
+    return (f'<div class="card horas-card"><div class="horas-cab"><h2>🕐 Precio cada hora <small>€/kWh</small></h2>'
+            '<div class="preset imp"><button type="button" class="on" data-ver="sin">Sin impuestos</button>'
+            '<button type="button" data-ver="con">Con impuestos</button></div></div>'
+            f'<div class="horas-grid" data-fecha="{fecha}">{celdas}</div>'
+            '<p class="nota">«Sin impuestos» es la cifra oficial de Red Eléctrica. «Con impuestos» añade el impuesto eléctrico (5,11 %) y el IVA (21 %); '
+            'no incluye término de potencia ni alquiler de contador.</p></div>')
 
 
 DURACION = {"lavadora": 2, "lavavajillas": 3, "secadora": 2, "termo-electrico": 3, "coche-electrico": 5}
@@ -350,6 +353,7 @@ def pagina_dia(ruta: str, fecha: str, precios: list, titulo: str, h1: str, extra
 </div>
 </section>
 {grafico(precios, fecha)}
+{rejilla_horas(precios, fecha)}
 <h2>🕑 Mejor hora para…</h2>
 {bloque_mejores_horas(precios)}
 <h2>💶 Lo que cuesta encender…</h2>
@@ -359,7 +363,6 @@ def pagina_dia(ruta: str, fecha: str, precios: list, titulo: str, h1: str, extra
 <div class="lista-eco">{''.join(tarjeta_eco(a, pm) for a in top_eco(pm, 4))}</div>
 <p class="mas"><a href="{url('/electrodomesticos-que-menos-gastan/')}">Ver todos los que menos gastan →</a></p>
 {bloque_gadgets(4)}
-{tabla_horas(precios, fecha)}
 {extra}
 """
     pagina(ruta, titulo, f"Precio de la luz el {fecha_larga(fecha)}: media {dec(pm, 3)} €/kWh con impuestos. Hora más barata {franja(r['hmin'])}, más cara {franja(r['hmax'])}. Cuánto cuesta cada aparato.",

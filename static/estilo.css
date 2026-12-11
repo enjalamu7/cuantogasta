@@ -189,3 +189,20 @@ footer p{margin:.4em 0}
   .fila-cal .pista{grid-column:2/-1;order:5}
   .info{flex-direction:column;align-items:flex-start}
 }
+
+/* Precio de cada hora */
+.horas-card{margin-top:14px}
+.horas-cab{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.horas-cab h2{margin:0;font-size:1.1rem}
+.horas-cab h2 small{font-weight:500;color:var(--muted);font-size:.8rem}
+.horas-cab .preset{margin:0}
+.horas-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.h{border-radius:12px;padding:8px 6px;text-align:center;border:2px solid transparent}
+.h span{display:block;font-size:.72rem;color:var(--muted)}
+.h strong{font-size:1rem;font-variant-numeric:tabular-nums;font-weight:750}
+.h.bajo{background:#dcfce7}.h.bajo strong{color:#166534}
+.h.medio{background:#fef3c7}.h.medio strong{color:#92400e}
+.h.alto{background:#fee2e2}.h.alto strong{color:#991b1b}
+.h.ahora{border-color:var(--ink);box-shadow:0 4px 12px rgba(0,0,0,.12)}
+.h.ahora span::after{content:" · ahora";font-weight:700;color:var(--ink)}
+@media (max-width:640px){.horas-grid{grid-template-columns:repeat(4,1fr)}.h.ahora span::after{content:""}}

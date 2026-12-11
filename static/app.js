@@ -9,15 +9,24 @@
   var hoy = p.year + '-' + p.month + '-' + p.day, hora = parseInt(p.hour, 10) % 24;
   document.querySelectorAll('[data-fecha="' + hoy + '"] [data-hora="' + hora + '"]').forEach(function (el) { el.classList.add('ahora'); });
   var hero = document.querySelector('.hero[data-fecha="' + hoy + '"]');
-  var fila = document.querySelector('table.horas[data-fecha="' + hoy + '"] tr[data-hora="' + hora + '"]');
-  if (hero && fila) {
-    var nivel = ['bajo', 'medio', 'alto'].filter(function (n) { return fila.classList.contains(n); })[0] || 'medio';
+  var celda = document.querySelector('.horas-grid[data-fecha="' + hoy + '"] [data-hora="' + hora + '"]');
+  if (hero && celda) {
+    var nivel = ['bajo', 'medio', 'alto'].filter(function (n) { return celda.classList.contains(n); })[0] || 'medio';
     hero.classList.add('nivel-' + nivel);
-    hero.querySelector('.ahora-precio').textContent = fila.cells[2].textContent;
-    hero.querySelector('.ahora-imp').textContent = parseFloat(fila.cells[1].textContent.replace(',', '.')).toFixed(3).replace('.', ',') + ' € con impuestos';
+    hero.querySelector('.ahora-precio').textContent = celda.dataset.sin;
+    hero.querySelector('.ahora-imp').textContent = parseFloat(celda.dataset.con.replace(',', '.')).toFixed(3).replace('.', ',') + ' € con impuestos';
     hero.querySelector('.ahora-lab').textContent = 'ahora (' + hora + '–' + ((hora + 1) % 24) + ' h) · ' +
       { bajo: 'barata 🟢', medio: 'normal 🟠', alto: 'cara 🔴' }[nivel];
   }
+
+  // ---- Cuadrícula de horas: con / sin impuestos
+  document.querySelectorAll('.preset.imp button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var card = b.closest('.horas-card');
+      card.querySelectorAll('.preset.imp button').forEach(function (x) { x.classList.toggle('on', x === b); });
+      card.querySelectorAll('.h').forEach(function (c) { c.querySelector('strong').textContent = c.dataset[b.dataset.ver]; });
+    });
+  });
 
   // ---- Botones de precio
   document.querySelectorAll('.preset button[data-precio]').forEach(function (b) {
