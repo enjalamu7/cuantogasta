@@ -262,3 +262,34 @@ footer p{margin:.4em 0}
 .veredicto-fijo small{color:var(--muted)}
 .comp .i small{font-size:.7rem;color:var(--muted)}
 @media (max-width:640px){.versus{grid-template-columns:1fr}.vs{justify-self:center}}
+
+/* Placas solares */
+.hero-sol{background:linear-gradient(135deg,#7c2d12,#ea580c 60%,#f59e0b)}
+.hero-sol::after{content:"☀️";opacity:.18}
+.mapa-card{padding:12px}
+.mapa{width:100%;height:auto;display:block}
+.mapa path{stroke:#fff;stroke-width:1.2;transition:filter .15s,opacity .15s;cursor:pointer}
+.mapa a:hover path{filter:brightness(1.15) drop-shadow(0 2px 4px rgba(0,0,0,.25))}
+.mapa path.dest{stroke:#0f1a18;stroke-width:3}
+.mapa.mini path:not(.dest){opacity:.55}
+.marco-canarias{fill:none;stroke:#cbd5d1;stroke-dasharray:4 4}
+.ley-mapa{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;font-size:.78rem;color:var(--muted);margin-top:8px}
+.ley-mapa i{display:inline-block;width:14px;height:14px;border-radius:4px;margin-right:-6px}
+.mapa-card.mini{max-width:480px;margin:14px auto 0}
+.sol-grande{margin-top:14px;background:linear-gradient(135deg,#7c2d12,#ea580c);color:#fff;border-radius:18px;padding:16px 18px;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+.sol-grande span{opacity:.85}
+.sol-grande strong{font-size:2.6rem;font-weight:850;letter-spacing:-.04em}
+.sol-grande small{opacity:.8}
+.meses{width:100%;height:auto;display:block}
+.meses text{font-size:12px;fill:var(--muted)}
+
+/* Teaser en portada */
+.teaser-sol{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:center;margin-top:18px;text-decoration:none;color:var(--ink);background:linear-gradient(135deg,#fff7ed,#fff);border:2px solid #fed7aa;transition:transform .15s,box-shadow .15s}
+.teaser-sol:hover{transform:translateY(-2px);box-shadow:0 14px 32px rgba(234,88,12,.18)}
+.teaser-sol h2{margin:.2em 0 .3em;font-size:1.5rem}
+.teaser-sol p{margin:.3em 0;color:var(--muted)}
+.teaser-sol .t-dato{color:var(--ink)}
+.nuevo{display:inline-block;background:#ea580c;color:#fff;font-weight:800;font-size:.75rem;border-radius:999px;padding:3px 10px;letter-spacing:.04em}
+.btn-sol{display:inline-block;margin-top:10px;background:#ea580c;color:#fff;font-weight:700;border-radius:12px;padding:10px 16px}
+.mapa.teaser path{stroke-width:1}
+@media (max-width:640px){.teaser-sol{grid-template-columns:1fr}.teaser-sol .mapa{order:-1}}

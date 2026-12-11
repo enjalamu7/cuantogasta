@@ -157,4 +157,67 @@
     };
     f.addEventListener('input', calc); f.addEventListener('change', calc); calc();
   });
+
+  // ---- Placas solares: mismo modelo que generar.py (producción PVGIS x perfil de consumo, hora a hora)
+  var DIAS_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  var forma = function (lat, mes) {
+    var n = DIAS_MES.slice(0, mes).reduce(function (a, b) { return a + b; }, 0) + 15;
+    var decl = 23.44 * Math.PI / 180 * Math.sin(2 * Math.PI * (284 + n) / 365);
+    var x = Math.max(-1, Math.min(1, -Math.tan(lat * Math.PI / 180) * Math.tan(decl)));
+    var largo = 24 / Math.PI * Math.acos(x), med = (mes >= 3 && mes <= 9) ? 14.25 : 13.5;
+    var ini = med - largo / 2, fin = med + largo / 2, f = [], s = 0;
+    for (var h = 0; h < 24; h++) { var t = h + 0.5, v = (t > ini && t < fin) ? Math.pow(Math.sin(Math.PI * (t - ini) / largo), 2) : 0; f.push(v); s += v; }
+    return f.map(function (v) { return v / (s || 1); });
+  };
+  var simular = function (S, p, consumo, kwp, compra, exc, costeKwp) {
+    var auto = 0, prod = 0, ahorro = 0, meses = [];
+    for (var m = 0; m < 12; m++) {
+      var d = DIAS_MES[m], pm = p.m[m] * kwp, fo = forma(p.lat, m), am = 0;
+      for (var h = 0; h < 24; h++) am += Math.min(pm / d * fo[h], consumo / 365 * S.perfil[h]);
+      am *= d;
+      var ex = pm - am, im = consumo / 365 * d - am;
+      ahorro += am * compra + Math.min(ex * exc, im * compra / S.imp) * S.imp;
+      auto += am; prod += pm; meses.push([pm, consumo / 365 * d]);
+    }
+    var coste = kwp * costeKwp, vida = 0;
+    for (var a = 0; a < 25; a++) vida += Math.pow(0.995, a);
+    return { prod: prod, auto: auto, ahorro: ahorro, coste: coste, anos: ahorro ? coste / ahorro : 99, neto: ahorro * vida - coste, meses: meses };
+  };
+  var eur0 = function (x) { return Math.round(x).toLocaleString('es-ES') + ' €'; };
+  var unDec = function (x) { return x.toLocaleString('es-ES', { minimumFractionDigits: 1, maximumFractionDigits: 1 }); };
+  var ds = document.getElementById('datos-sol');
+  var S = ds ? JSON.parse(ds.textContent) : null;
+
+  document.querySelectorAll('form.calc-sol').forEach(function (f) {
+    var out = f.querySelector('.sol-res'), tocado = false;
+    f.elements.kwp.addEventListener('input', function () { tocado = true; });
+    var calc = function (e) {
+      var p = S.p[f.elements.prov.value], consumo = num(f, 'consumo');
+      if (!tocado || (e && (e.target.name === 'prov' || e.target.name === 'consumo') && !tocado)) {
+        f.elements.kwp.value = Math.max(1.5, Math.min(10, Math.round(consumo / p.a * 2) / 2));
+      }
+      var r = simular(S, p, consumo, num(f, 'kwp'), num(f, 'compra'), num(f, 'excedente'), num(f, 'coste'));
+      out.innerHTML = '<div class="sol-grande"><span>Se pagan en</span><strong>' + unDec(r.anos) + ' años</strong><small>en ' + p.n + '</small></div>' +
+        '<div class="res">' +
+        '<div><span>Ahorro al año</span><strong>' + eur0(r.ahorro) + '</strong></div>' +
+        '<div class="dest"><span>Ganancia en 25 años</span><strong>' + eur0(r.neto) + '</strong></div>' +
+        '<div><span>Inversión</span><strong>' + eur0(r.coste) + '</strong></div></div>' +
+        '<p class="nota">Producen ' + eur0(r.prod).replace(' €', '') + ' kWh/año · cubren el ' + Math.round(r.auto / consumo * 100) + ' % de tu consumo · usas el ' + Math.round(r.auto / r.prod * 100) + ' % de lo que producen.</p>';
+    };
+    f.addEventListener('input', calc); f.addEventListener('change', calc); calc();
+  });
+
+  document.querySelectorAll('form.calc-balcon').forEach(function (f) {
+    var out = f.querySelector('.sol-res');
+    var calc = function () {
+      var p = S.p[f.elements.prov.value], kwp = num(f, 'w') / 1000 * parseFloat(f.elements.pos.value);
+      var r = simular(S, p, num(f, 'consumo'), kwp, num(f, 'compra'), 0, 0);
+      var anos = r.ahorro ? num(f, 'precio') / r.ahorro : 99;
+      out.innerHTML = '<div class="sol-grande"><span>Se paga en</span><strong>' + (anos > 30 ? 'más de 30' : unDec(anos)) + ' años</strong><small>en ' + p.n + '</small></div>' +
+        '<div class="res"><div><span>Ahorro al año</span><strong>' + eur0(r.ahorro) + '</strong></div>' +
+        '<div class="dest"><span>Produce al año</span><strong>' + Math.round(r.prod) + ' kWh</strong></div>' +
+        '<div><span>Aprovechas</span><strong>' + Math.round(r.auto / r.prod * 100) + ' %</strong></div></div>';
+    };
+    f.addEventListener('input', calc); f.addEventListener('change', calc); calc();
+  });
 })();

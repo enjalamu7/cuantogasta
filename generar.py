@@ -9,6 +9,7 @@ Uso:  python generar.py            (descarga + genera)
 import datetime as dt
 import html
 import json
+import math
 import os
 import shutil
 import sys
@@ -200,10 +201,8 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
     ld = ""
     for j in (jsonld if isinstance(jsonld, list) else [jsonld] if jsonld else []):
         ld += f'<script type="application/ld+json">{json.dumps(j, ensure_ascii=False)}</script>\n'
-    nav = [("/", "⚡", "Hoy"), ("/pvpc-o-tarifa-fija/", "⚖️", "¿PVPC o fija?"), ("/cuanto-consume/", "🔌", "Aparatos"),
-           ("/comparar/", "🆚", "Comparar"),
-           ("/electrodomesticos-que-menos-gastan/", "🏆", "Los que menos gastan"),
-           ("/que-calefaccion-gasta-menos/", "🔥", "Calefacción")]
+    nav = [("/", "⚡", "Hoy"), ("/placas-solares/", "☀️", "Placas solares"), ("/pvpc-o-tarifa-fija/", "⚖️", "¿PVPC o fija?"), ("/cuanto-consume/", "🔌", "Aparatos"),
+           ("/comparar/", "🆚", "Comparar"), ("/electrodomesticos-que-menos-gastan/", "🏆", "Los que menos gastan")]
     nav_html = "".join(f'<a href="{url(r)}"{" aria-current=page" if r == ruta else ""}><span>{i}</span>{t}</a>' for r, i, t in nav)
     doc = f"""<!DOCTYPE html>
 <html lang="es">
@@ -220,7 +219,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <meta property="og:locale" content="es_ES">
 <meta name="theme-color" content="#0b1f1c">
 <link rel="icon" href="{url('/static/icono.svg')}" type="image/svg+xml">
-<link rel="stylesheet" href="{url('/static/estilo.css')}?v=18">
+<link rel="stylesheet" href="{url('/static/estilo.css')}?v=19">
 {ld}</head>
 <body>
 <header class="top"><div class="wrap top-in">
@@ -235,7 +234,7 @@ def pagina(ruta: str, titulo: str, desc: str, cuerpo: str, jsonld=None) -> None:
 <p class="afil">En calidad de Afiliado de Amazon, obtenemos ingresos por las compras adscritas que cumplen los requisitos aplicables.</p>
 <p><a href="{url('/precio-luz-manana/')}">Precio de mañana</a> · <a href="{url('/calculadora-consumo-electrico/')}">Calculadora</a> · <a href="{url('/precio-luz/')}">Histórico</a> · <a href="{url('/aviso-legal/')}">Aviso legal y privacidad</a></p>
 </div></footer>
-<script src="{url('/static/app.js')}?v=18" defer></script>
+<script src="{url('/static/app.js')}?v=19" defer></script>
 </body>
 </html>
 """
@@ -381,6 +380,7 @@ def pagina_dia(ruta: str, fecha: str, precios: list, titulo: str, h1: str, extra
 </div>
 </section>
 {grafico(precios, fecha)}
+{TEASER_SOL}
 <h2>🎯 Decide y ahorra</h2>
 <div class="decide">
 <a class="card dec" href="{url('/pvpc-o-tarifa-fija/')}"><span class="i">⚖️</span><b>¿PVPC o tarifa fija?</b><small>Con precios reales del último mes</small></a>
@@ -401,7 +401,22 @@ def pagina_dia(ruta: str, fecha: str, precios: list, titulo: str, h1: str, extra
            cuerpo, jsonld)
 
 
+TEASER_SOL = ""
+
+
+def teaser_solar() -> str:
+    filas = datos_solares()
+    m = filas[0]
+    return (f'<a class="card teaser-sol" href="{url("/placas-solares/")}">'
+            f'<div class="t-txt"><span class="nuevo">☀️ NUEVO</span><h2>Mapa Solar de España</h2>'
+            f'<p>¿En cuántos años se pagan las placas solares en tu provincia? Con datos reales de la Comisión Europea.</p>'
+            f'<p class="t-dato">🥇 {m["nombre"]}: <b>{dec(m["r"]["anos"], 1)} años</b></p><span class="btn-sol">Ver mi provincia →</span></div>'
+            f'{mapa_svg(filas, "mapa teaser", enlaces=False)}</a>')
+
+
 def generar_paginas(datos: dict):
+    global TEASER_SOL
+    TEASER_SOL = teaser_solar()
     if DIST.exists():
         shutil.rmtree(DIST)
     DIST.mkdir()
@@ -456,6 +471,7 @@ def generar_paginas(datos: dict):
     generar_ranking(precio_ref)
     generar_pvpc_fija(datos, precio_ref)
     generar_comparativas(precio_ref)
+    filas_sol = generar_solar()
     generar_calculadora(precio_ref)
     generar_calefaccion(precio_ref)
     generar_legal()
@@ -795,6 +811,263 @@ def generar_comparativas(precio_ref: float):
     pagina("/comparar/", f"Comparativas: qué aparato gasta menos luz | {NOMBRE}",
            "Radiador o calefactor, bomba de calor o radiador, freidora de aire u horno: cuál gasta menos con el precio de la luz de hoy.",
            f"<section class='hero'><h1>🆚 ¿Cuál gasta menos?</h1><p class='sub'>Cara a cara, con el precio de la luz de hoy.</p></section><div class='rejilla'>{''.join(enlaces)}</div>{bloque_gadgets(8)}")
+
+
+
+# --------------------------------------------------------------------------- placas solares
+from solar import PROVINCIAS, F_SOLAR, F_MAPA  # noqa: E402
+
+SOL_DEF = dict(consumo=3500, compra=0.18, excedente=0.06, coste_kwp=1300)
+DIAS_MES = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+MES_CORTO = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+
+
+def forma_solar(lat: float, mes: int) -> list:
+    """Reparto de la producción de un día a lo largo de las 24 horas (hora oficial española)."""
+    n = sum(DIAS_MES[:mes]) + 15
+    decl = math.radians(23.44) * math.sin(2 * math.pi * (284 + n) / 365)
+    x = max(-1.0, min(1.0, -math.tan(math.radians(lat)) * math.tan(decl)))
+    largo = 24 / math.pi * math.acos(x)
+    mediodia = 14.25 if 3 <= mes <= 9 else 13.5
+    ini, fin = mediodia - largo / 2, mediodia + largo / 2
+    f = []
+    for h in range(24):
+        t = h + 0.5
+        f.append(math.sin(math.pi * (t - ini) / largo) ** 2 if ini < t < fin else 0.0)
+    s = sum(f) or 1
+    return [v / s for v in f]
+
+
+def simular(prov: dict, lat: float, consumo: float, kwp: float, compra: float, excedente: float, coste_kwp: float) -> dict:
+    perfil = [x / sum(PERFIL_BASE) for x in PERFIL_BASE]
+    cons_h = [consumo / 365 * p for p in perfil]
+    auto = prod = ahorro = 0.0
+    meses = []
+    for m in range(12):
+        dias = DIAS_MES[m]
+        prod_m = prov["meses"][m] * kwp
+        forma = forma_solar(lat, m)
+        auto_m = dias * sum(min(prod_m / dias * forma[h], cons_h[h]) for h in range(24))
+        exc_m = prod_m - auto_m
+        imp_m = consumo / 365 * dias - auto_m
+        ahorro += auto_m * compra + min(exc_m * excedente, imp_m * compra / IMP) * IMP
+        auto += auto_m
+        prod += prod_m
+        meses.append((prod_m, consumo / 365 * dias))
+    coste = kwp * coste_kwp
+    vida = sum(0.995 ** a for a in range(25))
+    return dict(prod=prod, auto=auto, pct_auto=auto / prod if prod else 0, cubre=auto / consumo, ahorro=ahorro,
+                coste=coste, anos=coste / ahorro if ahorro else 99, neto25=ahorro * vida - coste, meses=meses)
+
+
+def kwp_sugerido(prov: dict, consumo: float) -> float:
+    return max(1.5, min(10.0, round(consumo / prov["anual"] * 2) / 2))
+
+
+def datos_solares():
+    sol = json.loads(F_SOLAR.read_text(encoding="utf-8"))
+    mapa = json.loads(F_MAPA.read_text(encoding="utf-8"))
+    filas = []
+    for cod, (nombre, slug, capital, lat, lon) in PROVINCIAS.items():
+        p = sol[cod]
+        kwp = kwp_sugerido(p, SOL_DEF["consumo"])
+        r = simular(p, lat, SOL_DEF["consumo"], kwp, SOL_DEF["compra"], SOL_DEF["excedente"], SOL_DEF["coste_kwp"])
+        filas.append(dict(cod=cod, nombre=nombre, slug=slug, capital=capital, lat=lat, kwp=kwp, sol=p, r=r, path=mapa.get(cod, "")))
+    filas.sort(key=lambda f: f["r"]["anos"])
+    fijar_cortes(filas)
+    for i, f in enumerate(filas, 1):
+        f["pos"] = i
+    return filas
+
+
+COLORES_SOL = ["#15803d", "#22c55e", "#84cc16", "#eab308", "#f59e0b", "#f97316", "#ef4444"]
+CORTES_SOL = [6.5, 6.7, 6.9, 7.1, 7.5, 8.3]
+
+
+def fijar_cortes(filas: list):
+    """Cortes por cuantiles: cada color agrupa un número parecido de provincias."""
+    anos = sorted(f["r"]["anos"] for f in filas)
+    CORTES_SOL[:] = [round(anos[len(anos) * i // 7], 1) for i in range(1, 7)]
+
+
+def color_anos(a: float) -> str:
+    return next((c for lim, c in zip(CORTES_SOL, COLORES_SOL) if a < lim), COLORES_SOL[-1])
+
+
+def mapa_svg(filas: list, clase: str = "mapa", enlaces: bool = True, destacar: str = "") -> str:
+    trazos = []
+    for f in filas:
+        if not f["path"]:
+            continue
+        t = (f'<path d="{f["path"]}" fill="{color_anos(f["r"]["anos"])}" data-cod="{f["cod"]}" class="{"dest" if f["slug"] == destacar else ""}">'
+             f'<title>{f["nombre"]}: se pagan en {dec(f["r"]["anos"], 1)} años</title></path>')
+        trazos.append(f'<a href="{url("/placas-solares/" + f["slug"] + "/")}">{t}</a>' if enlaces else t)
+    marco = '<rect x="8" y="560" width="250" height="132" rx="10" class="marco-canarias"/>'
+    return f'<svg class="{clase}" viewBox="0 0 800 700" role="img" aria-label="Mapa de España: años para amortizar placas solares por provincia">{marco}{"".join(trazos)}</svg>'
+
+
+def leyenda_mapa() -> str:
+    c = [dec(x, 1) for x in CORTES_SOL]
+    txt = [f"< {c[0]}"] + [f"{c[i]}-{c[i + 1]}" for i in range(5)] + [f"> {c[5]}"]
+    return '<div class="ley-mapa"><span>Años en pagarse:</span>' + "".join(f'<i style="background:{col}"></i>{t}' for col, t in zip(COLORES_SOL, txt)) + "</div>"
+
+
+def grafico_meses(r: dict) -> str:
+    mx = max(max(p, c) for p, c in r["meses"]) * 1.1
+    barras = []
+    for i, (p, c) in enumerate(r["meses"]):
+        x = i * 50
+        hp, hc = p / mx * 140, c / mx * 140
+        barras.append(f'<rect x="{x + 8}" y="{150 - hp:.1f}" width="18" height="{hp:.1f}" rx="4" fill="#f59e0b"><title>{MES_CORTO[i]}: producción {p:.0f} kWh</title></rect>'
+                      f'<rect x="{x + 27}" y="{150 - hc:.1f}" width="18" height="{hc:.1f}" rx="4" fill="#94a3b8"><title>{MES_CORTO[i]}: consumo {c:.0f} kWh</title></rect>'
+                      f'<text x="{x + 26}" y="168" text-anchor="middle">{MES_CORTO[i]}</text>')
+    return (f'<div class="card"><p class="plan-tit">☀️ Producción frente a consumo, mes a mes</p><svg class="meses" viewBox="0 0 600 175">{"".join(barras)}</svg>'
+            '<div class="leyenda"><span class="ley" style="background:#f59e0b"></span>Producen tus placas<span class="ley" style="background:#94a3b8"></span>Consumes</div></div>')
+
+
+def form_solar(filas: list, sel: dict) -> str:
+    opciones = "".join(f'<option value="{f["cod"]}"{" selected" if f is sel else ""}>{f["nombre"]}</option>'
+                       for f in sorted(filas, key=lambda f: f["nombre"]))
+    return f"""<form class="card calc-sol" onsubmit="return false">
+<div class="campos">
+<label>📍 Provincia<select name="prov">{opciones}</select></label>
+<label>🔌 Consumo al año (kWh)<input name="consumo" type="number" min="500" step="100" value="{SOL_DEF['consumo']}"></label>
+<label>☀️ Potencia (kWp)<input name="kwp" type="number" min="0.5" max="20" step="0.5" value="{sel['kwp']}"></label>
+<label>💶 Pagas la luz a (€/kWh)<input name="compra" type="number" min="0" step="0.01" value="{SOL_DEF['compra']}"></label>
+<label>↩️ Te pagan excedentes (€/kWh)<input name="excedente" type="number" min="0" step="0.01" value="{SOL_DEF['excedente']}"></label>
+<label>🧾 Precio instalación (€/kWp)<input name="coste" type="number" min="300" step="50" value="{SOL_DEF['coste_kwp']}"></label>
+</div>
+<p class="nota">Tu consumo anual viene en la factura (o súmalo de 12 meses). El precio por kWp es orientativo: pide siempre 2-3 presupuestos.</p>
+<div class="sol-res"></div>
+</form>"""
+
+
+def generar_solar():
+    filas = datos_solares()
+    js = {f["cod"]: dict(n=f["nombre"], s=f["slug"], lat=f["lat"], a=f["sol"]["anual"], m=f["sol"]["meses"]) for f in filas}
+    datos_js = f'<script id="datos-sol" type="application/json">{json.dumps(dict(p=js, perfil=[x / sum(PERFIL_BASE) for x in PERFIL_BASE], imp=IMP), separators=(",", ":"))}</script>'
+    mejor, peor = filas[0], filas[-1]
+    media_anos = sum(f["r"]["anos"] for f in filas) / len(filas)
+    ranking = "".join(
+        f'<tr><td>{f["pos"]}</td><td><a href="{url("/placas-solares/" + f["slug"] + "/")}">{f["nombre"]}</a></td>'
+        f'<td>{f["sol"]["anual"]:.0f}</td><td>{eur(f["r"]["ahorro"], 0)}</td><td><b style="color:{color_anos(f["r"]["anos"])}">{dec(f["r"]["anos"], 1)}</b></td></tr>'
+        for f in filas)
+    faq = [
+        ("¿Dónde compensan más las placas solares en España?", f"Con los datos de radiación de PVGIS y una vivienda tipo, donde antes se amortizan es en {mejor['nombre']} ({dec(mejor['r']['anos'], 1)} años) y donde más tardan, en {peor['nombre']} ({dec(peor['r']['anos'], 1)} años). La media es de {dec(media_anos, 1)} años."),
+        ("¿Cuánto se ahorra con placas solares?", f"Una vivienda que gasta {SOL_DEF['consumo']} kWh al año ahorra, según la provincia, entre {eur(min(f['r']['ahorro'] for f in filas), 0)} y {eur(max(f['r']['ahorro'] for f in filas), 0)} al año con una instalación de 2-3 kWp."),
+        ("¿De dónde salen los datos?", "La producción solar de cada provincia viene de PVGIS, la herramienta de la Comisión Europea (Joint Research Centre), con paneles orientados al sur e inclinación óptima. El ahorro se calcula hora a hora cruzando esa producción con un perfil de consumo típico."),
+        ("¿Qué no incluye el cálculo?", "Baterías, subvenciones, bonificaciones del IBI o del ICIO ni deducciones en el IRPF. Todas ellas mejorarían la amortización. Consulta las de tu ayuntamiento y tu comunidad."),
+    ]
+    cuerpo = f"""
+<section class="hero hero-sol"><p class="fecha">☀️ Nuevo · datos reales de la Comisión Europea</p>
+<h1>Mapa Solar de España</h1>
+<p class="sub">¿En cuántos años se pagan las placas solares en tu provincia? Toca tu provincia en el mapa.</p>
+<div class="chips"><span class="chip">🥇 {mejor['nombre']}: <b>{dec(mejor['r']['anos'], 1)} años</b></span><span class="chip">🐢 {peor['nombre']}: <b>{dec(peor['r']['anos'], 1)} años</b></span><span class="chip">🇪🇸 Media: <b>{dec(media_anos, 1)} años</b></span></div>
+</section>
+<div class="card mapa-card">{mapa_svg(filas)}{leyenda_mapa()}<p class="nota">Vivienda tipo: {SOL_DEF['consumo']} kWh/año, instalación de 2-3 kWp a {SOL_DEF['coste_kwp']} €/kWp, luz a {dec(SOL_DEF['compra'], 2)} €/kWh y excedentes a {dec(SOL_DEF['excedente'], 2)} €/kWh. Canarias, abajo a la izquierda.</p></div>
+<h2>🧮 Calcula tu casa</h2>
+{form_solar(filas, next(f for f in filas if f['slug'] == 'madrid'))}
+{datos_js}
+<div class="decide" style="margin-top:14px">
+<a class="card dec" href="{url('/placas-solares/kit-balcon/')}"><span class="i">🏢</span><b>¿Vives en un piso?</b><small>Calcula un kit solar de balcón</small></a>
+<a class="card dec" href="{url('/pvpc-o-tarifa-fija/')}"><span class="i">⚖️</span><b>¿PVPC o tarifa fija?</b><small>Con precios reales</small></a>
+</div>
+<h2>🏆 Ranking de provincias</h2>
+<div class="card"><table class="horas"><thead><tr><th>#</th><th>Provincia</th><th>kWh/kWp</th><th>Ahorro/año</th><th>Años</th></tr></thead><tbody>{ranking}</tbody></table></div>
+{caja_solar_amazon()}
+{faq_html(faq)}
+"""
+    pagina("/placas-solares/", f"Mapa Solar de España: en cuántos años se pagan las placas solares en tu provincia | {NOMBRE}",
+           f"Mapa interactivo con datos reales de la Comisión Europea: las placas solares se pagan en {dec(mejor['r']['anos'], 1)} años en {mejor['nombre']} y en {dec(peor['r']['anos'], 1)} en {peor['nombre']}. Calcula tu ahorro.",
+           cuerpo, faq_ld(faq))
+
+    for f in filas:
+        r = f["r"]
+        vecinas = [x for x in filas if x is not f]
+        vecinas.sort(key=lambda x: (x["lat"] - f["lat"]) ** 2 + (PROVINCIAS[x["cod"]][4] - PROVINCIAS[f["cod"]][4]) ** 2)
+        faq_p = [
+            (f"¿Compensan las placas solares en {f['nombre']}?",
+             f"Sí: en {f['nombre']} cada kWp produce unos {f['sol']['anual']:.0f} kWh al año. Una vivienda tipo con {dec(f['kwp'], 1)} kWp ahorraría unos {eur(r['ahorro'], 0)} al año y amortizaría la instalación en unos {dec(r['anos'], 1)} años."),
+            (f"¿Cuántas placas necesito en {f['nombre']}?",
+             f"Para un consumo de {SOL_DEF['consumo']} kWh al año, alrededor de {dec(f['kwp'], 1)} kWp, unas {math.ceil(f['kwp'] * 1000 / 450)} placas de 450 W. Inclinación óptima: {f['sol']['inclinacion']}º mirando al sur."),
+            (f"¿Cuánto produce una placa solar en {f['nombre']}?",
+             f"Una placa de 450 W produce unos {f['sol']['anual'] * 0.45:.0f} kWh al año en {f['capital']}: de {min(f['sol']['meses']) * 0.45:.0f} kWh en el peor mes a {max(f['sol']['meses']) * 0.45:.0f} kWh en el mejor."),
+        ]
+        cuerpo = f"""
+<p class="miga"><a href="{url('/placas-solares/')}">Mapa Solar</a> › {f['nombre']}</p>
+<section class="hero hero-sol"><p class="fecha">☀️ #{f['pos']} de {len(filas)} provincias</p>
+<h1>¿Compensan las placas solares en {f['nombre']}?</h1>
+<div class="hero-precio"><strong>{dec(r['anos'], 1)}</strong><span>años<em>en pagarse (vivienda tipo)</em></span></div>
+<div class="chips"><span class="chip">☀️ <b>{f['sol']['anual']:.0f} kWh</b> por kWp al año</span><span class="chip">💶 Ahorro <b>{eur(r['ahorro'], 0)}/año</b></span><span class="chip">📈 <b>{eur(r['neto25'], 0)}</b> en 25 años</span></div>
+</section>
+<div class="stats">
+<div class="stat"><span>☀️ Instalación tipo</span><strong>{dec(f['kwp'], 1)} kWp</strong><small>~{math.ceil(f['kwp'] * 1000 / 450)} placas de 450 W</small></div>
+<div class="stat"><span>🏠 Cubre de tu consumo</span><strong>{r['cubre'] * 100:.0f} %</strong><small>{r['pct_auto'] * 100:.0f} % de lo producido lo usas tú</small></div>
+<div class="stat"><span>🧾 Inversión</span><strong>{eur(r['coste'], 0)}</strong><small>a {SOL_DEF['coste_kwp']} €/kWp</small></div>
+</div>
+{grafico_meses(r)}
+<h2>🧮 Calcula tu casa en {f['nombre']}</h2>
+{form_solar(filas, f)}
+{datos_js}
+<div class="card mapa-card mini">{mapa_svg(filas, "mapa mini", destacar=f['slug'])}<p class="nota">{f['nombre']} es la #{f['pos']} de {len(filas)}. <a href="{url('/placas-solares/')}">Ver el mapa completo →</a></p></div>
+{caja_solar_amazon()}
+{faq_html(faq_p)}
+<h2>Provincias cercanas</h2>
+<div class="rejilla">{''.join(f'<a class="tile" href="{url("/placas-solares/" + v["slug"] + "/")}"><span class="n">{v["nombre"]}</span><strong>{dec(v["r"]["anos"], 1)} años</strong><small>{v["sol"]["anual"]:.0f} kWh/kWp</small></a>' for v in vecinas[:6])}</div>
+"""
+        pagina(f"/placas-solares/{f['slug']}/", f"¿Compensan las placas solares en {f['nombre']}? Ahorro y amortización con datos reales | {NOMBRE}",
+               f"En {f['nombre']} cada kWp produce {f['sol']['anual']:.0f} kWh/año. Una vivienda tipo ahorra {eur(r['ahorro'], 0)}/año y amortiza las placas en {dec(r['anos'], 1)} años (#{f['pos']} de {len(filas)}).",
+               cuerpo, faq_ld(faq_p))
+
+    generar_kit_balcon(filas, datos_js)
+    return filas
+
+
+def caja_solar_amazon() -> str:
+    items = [("🏢", "Kit solar de balcón 800 W", "Enchufable, para pisos", "kit solar balcon 800w microinversor"),
+             ("🔋", "Batería solar doméstica", "Guarda lo que sobra de día", "bateria solar litio autoconsumo"),
+             ("📊", "Medidor de consumo de cuadro", "Mide tu consumo real por horas", "medidor consumo electrico wifi cuadro"),
+             ("🧽", "Kit de limpieza de placas", "Paneles limpios producen más", "kit limpieza paneles solares")]
+    return ('<h2>🛒 Para empezar con el autoconsumo</h2><div class="rejilla gadgets">' + "".join(
+        f'<a class="gadget" href="{amazon(q)}" rel="sponsored nofollow noopener" target="_blank"><span class="i">{i}</span><strong>{t}</strong><small>{d}</small><em>Ver en Amazon →</em></a>'
+        for i, t, d, q in items) + "</div>")
+
+
+def generar_kit_balcon(filas: list, datos_js: str):
+    madrid = next(f for f in filas if f["slug"] == "madrid")
+    faq = [
+        ("¿Es legal un kit solar de balcón en España?", "Los kits de hasta 800 W que no vierten excedentes a la red se consideran autoconsumo sin excedentes según el Real Decreto 244/2019, pero hay interpretaciones distintas sobre los trámites. Antes de instalarlo, consulta con tu distribuidora, tu comunidad autónoma y la comunidad de vecinos, y usa un kit homologado con microinversor con protección antiisla."),
+        ("¿Cuánto ahorra un kit de balcón de 800 W?", "Depende de la orientación y de cuánto consumas mientras hay sol. Colgado en vertical produce bastante menos que en un tejado; la calculadora de esta página lo tiene en cuenta."),
+        ("¿Qué necesito para instalarlo?", "Una toma de corriente con toma de tierra, un diferencial de 30 mA y un sitio orientado al sur, sureste o suroeste sin sombras."),
+    ]
+    cuerpo = f"""
+<p class="miga"><a href="{url('/placas-solares/')}">Mapa Solar</a> › Kit de balcón</p>
+<section class="hero hero-sol"><p class="fecha">🏢 Para pisos y alquileres</p><h1>¿Compensa un kit solar de balcón?</h1>
+<p class="sub">Placas enchufables de 800 W: calcula en cuántos años se pagan en tu provincia.</p></section>
+<form class="card calc-balcon" onsubmit="return false">
+<div class="campos">
+<label>📍 Provincia<select name="prov">{''.join(f'<option value="{f["cod"]}"{" selected" if f is madrid else ""}>{f["nombre"]}</option>' for f in sorted(filas, key=lambda f: f["nombre"]))}</select></label>
+<label>⚡ Potencia del kit (W)<input name="w" type="number" min="100" max="2000" step="50" value="800"></label>
+<label>🧭 Dónde lo pones<select name="pos"><option value="0.95">Tejado o terraza, inclinado al sur</option><option value="0.7" selected>Balcón en vertical, al sur</option><option value="0.55">Balcón en vertical, este u oeste</option></select></label>
+<label>🔌 Consumo al año (kWh)<input name="consumo" type="number" min="500" step="100" value="3000"></label>
+<label>💶 Pagas la luz a (€/kWh)<input name="compra" type="number" min="0" step="0.01" value="{SOL_DEF['compra']}"></label>
+<label>🧾 Precio del kit (€)<input name="precio" type="number" min="100" step="10" value="600"></label>
+</div>
+<div class="sol-res"></div>
+</form>
+{datos_js}
+<div class="card info"><span class="i">⚠️</span><p>Un kit de balcón sin baterías solo ahorra lo que consumes <b>mientras produce</b> (nevera, router, standby, lo que uses de día). Lo que sobre no te lo pagan.</p></div>
+<h2>🛒 Kits de balcón en Amazon</h2>
+<div class="lista-eco">
+<div class="eco"><span class="i">🏢</span><div class="eco-txt"><small>Lo más vendido</small><strong>Kit solar de balcón 800 W con microinversor</strong><span class="ahorro">💚 Enchufar y listo</span></div>{btn_amazon("kit solar balcon 800w microinversor")}</div>
+<div class="eco"><span class="i">🔋</span><div class="eco-txt"><small>Para aprovechar más</small><strong>Kit de balcón con batería</strong><span class="ahorro">💚 Guarda lo que sobra para la noche</span></div>{btn_amazon("kit solar balcon con bateria")}</div>
+<div class="eco"><span class="i">📐</span><div class="eco-txt"><small>Para producir más</small><strong>Soporte inclinable para placas</strong><span class="ahorro">💚 Hasta un 30 % más que en vertical</span></div>{btn_amazon("soporte placa solar balcon inclinable")}</div>
+</div>
+{faq_html(faq)}
+"""
+    pagina("/placas-solares/kit-balcon/", f"¿Compensa un kit solar de balcón de 800 W? Calculadora por provincia | {NOMBRE}",
+           "Calcula cuánto ahorra un kit de placas solares de balcón enchufable de 800 W en tu provincia y en cuántos años se paga. Con datos reales de radiación.",
+           cuerpo, faq_ld(faq))
 
 
 
